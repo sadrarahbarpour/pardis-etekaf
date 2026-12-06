@@ -46,7 +46,7 @@ export async function setSessionCookie(rawToken: string, expiresAt: Date): Promi
   const isHttps =
     process.env.COOKIE_SECURE === 'true' ||
     Boolean(process.env.SPACE_HOST) ||
-    (process.env.APP_BASE_URL ?? '').startsWith('https://');
+    (process.env.APP_BASE_URL ?? process.env.URL ?? '').startsWith('https://');
   const sameSite =
     (process.env.COOKIE_SAMESITE === 'none' || Boolean(process.env.SPACE_HOST)) && isHttps
       ? 'none'

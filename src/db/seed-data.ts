@@ -23,6 +23,7 @@ export async function seedInitialData() {
         key: 'publicBaseUrl',
         value:
           process.env.APP_BASE_URL ||
+          process.env.URL ||
           process.env.RENDER_EXTERNAL_URL ||
           (process.env.SPACE_HOST ? `https://${process.env.SPACE_HOST}` : 'http://localhost:3000'),
         description: 'نشانی عمومی سامانه برای تولید QR Code',

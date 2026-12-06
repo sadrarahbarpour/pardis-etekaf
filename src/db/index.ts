@@ -14,12 +14,15 @@ function createPool(): Pool {
   const connectionString =
     process.env.DATABASE_URL ?? 'postgresql://postgres:postgres@127.0.0.1:54329/postgres';
   const maxConnections = Number(
-    process.env.PG_POOL_MAX ?? (connectionString.includes(':54329') ? 1 : 15)
+    process.env.PG_POOL_MAX ??
+      (connectionString.includes(':54329') ? 1 : process.env.NETLIFY === 'true' ? 5 : 15)
   );
   const needsSsl =
     process.env.PG_SSL === 'true' ||
     connectionString.includes('sslmode=require') ||
-    connectionString.includes('.render.com');
+    connectionString.includes('.render.com') ||
+    connectionString.includes('supabase.co') ||
+    connectionString.includes('supabase.com');
   return new Pool({
     connectionString,
     max: maxConnections,

@@ -7,7 +7,9 @@ async function main() {
   const needsSsl =
     process.env.PG_SSL === 'true' ||
     connectionString.includes('sslmode=require') ||
-    connectionString.includes('.render.com');
+    connectionString.includes('.render.com') ||
+    connectionString.includes('supabase.co') ||
+    connectionString.includes('supabase.com');
   const pool = new Pool({
     connectionString,
     ...(needsSsl ? { ssl: { rejectUnauthorized: false } } : {}),
