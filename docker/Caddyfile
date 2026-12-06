@@ -1,0 +1,4 @@
+{$DOMAIN_NAME:etekaf.pardis.ir} {
+  encode gzip zstd
+  reverse_proxy app:3000
+}

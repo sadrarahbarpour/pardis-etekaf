@@ -1,0 +1,60 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: pardis_etekaf_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: pardis_etekaf
+      POSTGRES_USER: pardis_user
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pardis_user -d pardis_etekaf"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  app:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    container_name: pardis_etekaf_app
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://pardis_user:${POSTGRES_PASSWORD}@postgres:5432/pardis_etekaf
+      SESSION_SECRET: ${SESSION_SECRET}
+      APP_BASE_URL: https://${DOMAIN_NAME}
+      COOKIE_SECURE: "true"
+      SMS_PROVIDER: ${SMS_PROVIDER:-sandbox}
+      SMS_API_KEY: ${SMS_API_KEY:-}
+      SMS_SENDER_NUMBER: ${SMS_SENDER_NUMBER:-}
+      SMS_PROVIDER_URL: ${SMS_PROVIDER_URL:-}
+      NODE_ENV: production
+    volumes:
+      - uploads:/app/storage/uploads
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: pardis_etekaf_proxy
+    restart: unless-stopped
+    depends_on:
+      - app
+    environment:
+      DOMAIN_NAME: ${DOMAIN_NAME}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  pgdata:
+  uploads:
+  caddy_data:
+  caddy_config:

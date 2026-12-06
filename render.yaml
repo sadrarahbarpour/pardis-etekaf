@@ -1,0 +1,27 @@
+databases:
+  - name: pardis-etekaf-db
+    databaseName: pardis_etekaf
+    user: pardis_user
+    plan: free
+
+services:
+  - type: web
+    name: pardis-etekaf
+    runtime: docker
+    plan: free
+    dockerfilePath: ./docker/Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: pardis-etekaf-db
+          property: connectionString
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: SMS_PROVIDER
+        value: sandbox
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: NODE_ENV
+        value: production
