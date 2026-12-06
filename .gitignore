@@ -4,6 +4,7 @@ out/
 dist/
 storage/
 backups/
+.netlify/
 .env
 *.tsbuildinfo
 next-env.d.ts
