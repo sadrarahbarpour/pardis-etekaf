@@ -4,10 +4,9 @@ import path from 'node:path';
 import os from 'node:os';
 import fs from 'node:fs';
 
-const dataDir = path.join(
-  process.env.LOCALAPPDATA || os.tmpdir(),
-  'pardis-etekaf-pgdata'
-);
+const dataDir =
+  process.env.PG_DATA_DIR ||
+  path.join(process.env.LOCALAPPDATA || os.tmpdir(), 'pardis-etekaf-pgdata');
 fs.mkdirSync(dataDir, { recursive: true });
 
 const port = Number(process.env.PG_DEV_PORT || 54329);

@@ -45,10 +45,15 @@ export async function setSessionCookie(rawToken: string, expiresAt: Date): Promi
   const cookieStore = await cookies();
   const isHttps =
     process.env.COOKIE_SECURE === 'true' ||
+    Boolean(process.env.SPACE_HOST) ||
     (process.env.APP_BASE_URL ?? '').startsWith('https://');
+  const sameSite =
+    (process.env.COOKIE_SAMESITE === 'none' || Boolean(process.env.SPACE_HOST)) && isHttps
+      ? 'none'
+      : 'lax';
   cookieStore.set(SESSION_COOKIE_NAME, rawToken, {
     httpOnly: true,
-    sameSite: 'lax',
+    sameSite,
     secure: isHttps,
     path: '/',
     expires: expiresAt,

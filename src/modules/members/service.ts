@@ -40,7 +40,9 @@ function hashValue(raw: string): string {
 
 function getWebOtpDomain(): string {
   const baseUrl =
-    process.env.APP_BASE_URL || process.env.RENDER_EXTERNAL_URL || 'http://localhost:3000';
+    process.env.APP_BASE_URL ||
+    process.env.RENDER_EXTERNAL_URL ||
+    (process.env.SPACE_HOST ? `https://${process.env.SPACE_HOST}` : 'http://localhost:3000');
   try {
     return new URL(baseUrl).hostname;
   } catch {
@@ -136,10 +138,15 @@ export async function setMemberSessionCookie(rawToken: string, expiresAt: Date):
   const cookieStore = await cookies();
   const isHttps =
     process.env.COOKIE_SECURE === 'true' ||
+    Boolean(process.env.SPACE_HOST) ||
     (process.env.APP_BASE_URL ?? '').startsWith('https://');
+  const sameSite =
+    (process.env.COOKIE_SAMESITE === 'none' || Boolean(process.env.SPACE_HOST)) && isHttps
+      ? 'none'
+      : 'lax';
   cookieStore.set(MEMBER_SESSION_COOKIE_NAME, rawToken, {
     httpOnly: true,
-    sameSite: 'lax',
+    sameSite,
     secure: isHttps,
     path: '/',
     expires: expiresAt,
