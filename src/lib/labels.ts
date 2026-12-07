@@ -34,3 +34,17 @@ export const USER_ROLE_LABELS: Record<string, string> = {
   SUPER_ADMIN: 'مدیر اصلی شهرستان',
   MOSQUE_ADMIN: 'مدیر مسجد',
 };
+
+export const PAYMENT_METHOD_LABELS: Record<string, string> = {
+  CARD_TO_CARD: 'کارت‌به‌کارت (ارسال رسید)',
+  AT_MOSQUE: 'پرداخت درب مسجد هنگام ورود',
+  FREE: 'رایگان',
+};
+
+export const PAYMENT_STATUS_LABELS: Record<string, string> = {
+  PAY_AT_MOSQUE: 'پرداخت درب مسجد',
+  RECEIPT_SUBMITTED: 'در انتظار تأیید رسید',
+  PAID: 'پرداخت‌شده',
+  RECEIPT_REJECTED: 'رسید ردشده (نیاز به ارسال مجدد)',
+  FREE: 'رایگان',
+};

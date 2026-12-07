@@ -206,6 +206,14 @@ export const memberSessions = pgTable(
   (table) => [index('member_sessions_member_idx').on(table.memberId)]
 );
 
+export type PaymentMethod = 'CARD_TO_CARD' | 'AT_MOSQUE' | 'FREE';
+export type PaymentStatus =
+  | 'PAY_AT_MOSQUE'
+  | 'RECEIPT_SUBMITTED'
+  | 'PAID'
+  | 'RECEIPT_REJECTED'
+  | 'FREE';
+
 export const registrations = pgTable(
   'registrations',
   {
@@ -244,7 +252,15 @@ export const registrations = pgTable(
     isAttendanceConfirmed: boolean('is_attendance_confirmed').notNull().default(false),
     isDuplicateOverride: boolean('is_duplicate_override').notNull().default(false),
     feeSnapshotToman: integer('fee_snapshot_toman').notNull().default(0),
-    paymentStatus: paymentStatusEnum('payment_status').notNull().default('NOT_REQUIRED'),
+    paymentMethod: text('payment_method').$type<PaymentMethod>().notNull().default('AT_MOSQUE'),
+    paymentStatus: text('payment_status').$type<PaymentStatus>().notNull().default('PAY_AT_MOSQUE'),
+    paymentReceiptData: text('payment_receipt_data'),
+    paymentReference: text('payment_reference'),
+    paymentVerifiedBy: uuid('payment_verified_by').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    paymentVerifiedAt: timestamp('payment_verified_at', { withTimezone: true }),
+    paymentRejectReason: text('payment_reject_reason'),
     deletedAt: timestamp('deleted_at', { withTimezone: true }),
     deletedBy: uuid('deleted_by').references(() => users.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),

@@ -6,19 +6,31 @@ import { useRouter } from 'next/navigation';
 import {
   AlertCircle,
   CheckCircle2,
+  Copy,
+  CreditCard,
   Loader2,
   MapPin,
+  Upload,
   UserCheck,
   UserPlus,
   Users,
+  Wallet,
 } from 'lucide-react';
 import { PublicHeader } from '@/components/PublicHeader';
+import { compressReceiptImage } from '@/lib/image-client';
 import { PROGRAM_TYPE_LABELS } from '@/lib/labels';
 import { formatToman, toPersianDigits } from '@/lib/jalali';
 
 interface Phase {
   id: string;
   name: string;
+}
+
+interface PaymentInfo {
+  cardNumber: string;
+  cardOwner: string;
+  bankName: string;
+  instructions: string;
 }
 
 interface MemberProfile {
@@ -61,6 +73,8 @@ interface RegistrationSuccess {
     lastName: string;
     familyGroupId: string | null;
     familyRole: string | null;
+    paymentMethod?: string;
+    paymentStatus?: string;
   };
   mosqueName: string;
   cycleTitle: string;
@@ -90,17 +104,30 @@ export default function RegisterPage() {
   const [cycleTitle, setCycleTitle] = useState<string>('');
   const [phases, setPhases] = useState<Phase[]>([]);
   const [enablePhoto, setEnablePhoto] = useState(false);
+  const [paymentInfo, setPaymentInfo] = useState<PaymentInfo>({
+    cardNumber: '',
+    cardOwner: '',
+    bankName: '',
+    instructions: '',
+  });
 
   const [mode, setMode] = useState<'SELF' | 'COMPANION'>('SELF');
   const [successData, setSuccessData] = useState<RegistrationSuccess | null>(null);
 
-  // وضعیت انتخاب مسجد برای «خودم»
+  // وضعیت انتخاب مسجد و پرداخت برای «خودم»
   const [selfMosques, setSelfMosques] = useState<EligibleMosque[]>([]);
   const [selfAge, setSelfAge] = useState<number | null>(null);
   const [selectedMosqueId, setSelectedMosqueId] = useState('');
   const [familyRole, setFamilyRole] = useState<'PARENT' | 'CHILD'>('PARENT');
   const [parentNationalCode, setParentNationalCode] = useState('');
   const [photoFile, setPhotoFile] = useState<File | null>(null);
+
+  // وضعیت پرداخت
+  const [paymentMethod, setPaymentMethod] = useState<'CARD_TO_CARD' | 'AT_MOSQUE'>('CARD_TO_CARD');
+  const [receiptDataUrl, setReceiptDataUrl] = useState<string | null>(null);
+  const [paymentReference, setPaymentReference] = useState('');
+  const [compressingReceipt, setCompressingReceipt] = useState(false);
+  const [copiedCard, setCopiedCard] = useState(false);
 
   // فیلدهای «همراه خانوادگی»
   const [companionStep, setCompanionStep] = useState<1 | 2>(1);
@@ -154,6 +181,12 @@ export default function RegisterPage() {
           setCycleTitle(statusJson.data.cycle?.title || '');
           setPhases(statusJson.data.phases || []);
           setEnablePhoto(Boolean(statusJson.data.settings?.enableApplicantPhoto));
+          if (statusJson.data.paymentInfo) {
+            setPaymentInfo(statusJson.data.paymentInfo);
+            if (!statusJson.data.paymentInfo.cardNumber) {
+              setPaymentMethod('AT_MOSQUE');
+            }
+          }
           if (!m.phaseId && statusJson.data.phases?.[0]) {
             setCPhaseId(statusJson.data.phases[0].id);
           }
@@ -193,10 +226,17 @@ export default function RegisterPage() {
     selectedMosque?.programType === 'MOTHER_CHILD' ||
     selectedMosque?.programType === 'FATHER_CHILD';
 
+  function resetPaymentState() {
+    setReceiptDataUrl(null);
+    setPaymentReference('');
+    setPaymentMethod(paymentInfo.cardNumber ? 'CARD_TO_CARD' : 'AT_MOSQUE');
+  }
+
   function switchMode(nextMode: 'SELF' | 'COMPANION') {
     setErrorMsg('');
     setSelectedMosqueId('');
     setPhotoFile(null);
+    resetPaymentState();
     setMode(nextMode);
     if (nextMode === 'SELF' && selfAge !== null) {
       setFamilyRole(selfAge >= 18 ? 'PARENT' : 'CHILD');
@@ -205,11 +245,44 @@ export default function RegisterPage() {
     }
   }
 
+  async function handleReceiptFileChange(file: File | null) {
+    setErrorMsg('');
+    if (!file) {
+      setReceiptDataUrl(null);
+      return;
+    }
+    setCompressingReceipt(true);
+    try {
+      const compressed = await compressReceiptImage(file);
+      setReceiptDataUrl(compressed);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'خواندن تصویر رسید ناموفق بود.');
+      setReceiptDataUrl(null);
+    } finally {
+      setCompressingReceipt(false);
+    }
+  }
+
+  async function copyCardNumber() {
+    if (!paymentInfo.cardNumber) return;
+    try {
+      await navigator.clipboard.writeText(paymentInfo.cardNumber);
+      setCopiedCard(true);
+      setTimeout(() => setCopiedCard(false), 2000);
+    } catch {
+      // مرورگر اجازه کپی خودکار نداد
+    }
+  }
+
   async function handleSelfSubmit(e: React.FormEvent) {
     e.preventDefault();
     setErrorMsg('');
-    if (!selectedMosqueId) {
+    if (!selectedMosqueId || !selectedMosque) {
       setErrorMsg('لطفاً یکی از مساجد فهرست زیر را انتخاب کنید.');
+      return;
+    }
+    if (selectedMosque.feeToman > 0 && paymentMethod === 'CARD_TO_CARD' && !receiptDataUrl) {
+      setErrorMsg('برای پرداخت کارت‌به‌کارت، بارگذاری تصویر رسید واریزی الزامی است.');
       return;
     }
 
@@ -225,6 +298,13 @@ export default function RegisterPage() {
           if (parentNationalCode.trim()) fd.append('parentNationalCode', parentNationalCode);
           if (linkedFamilyGroupId) fd.append('familyGroupId', linkedFamilyGroupId);
         }
+        if (selectedMosque.feeToman > 0) {
+          fd.append('paymentMethod', paymentMethod);
+          if (paymentMethod === 'CARD_TO_CARD' && receiptDataUrl) {
+            fd.append('paymentReceiptData', receiptDataUrl);
+            if (paymentReference.trim()) fd.append('paymentReference', paymentReference.trim());
+          }
+        }
         fd.append('photo', photoFile);
         res = await fetch('/api/public/register', { method: 'POST', body: fd });
       } else {
@@ -235,10 +315,18 @@ export default function RegisterPage() {
             registerFor: 'SELF',
             cycleMosqueId: selectedMosqueId,
             familyRole: isSelectedFamilyProgram ? familyRole : null,
-            parentNationalCode: isSelectedFamilyProgram && parentNationalCode.trim()
-              ? parentNationalCode
-              : null,
+            parentNationalCode:
+              isSelectedFamilyProgram && parentNationalCode.trim() ? parentNationalCode : null,
             familyGroupId: isSelectedFamilyProgram ? linkedFamilyGroupId : null,
+            paymentMethod: selectedMosque.feeToman > 0 ? paymentMethod : 'AT_MOSQUE',
+            paymentReceiptData:
+              selectedMosque.feeToman > 0 && paymentMethod === 'CARD_TO_CARD'
+                ? receiptDataUrl
+                : null,
+            paymentReference:
+              selectedMosque.feeToman > 0 && paymentMethod === 'CARD_TO_CARD'
+                ? paymentReference.trim() || null
+                : null,
           }),
         });
       }
@@ -281,6 +369,7 @@ export default function RegisterPage() {
       setCompanionMosques(json.data.eligibleMosques || []);
       setFamilyRole((json.data.computedAge ?? 10) >= 18 ? 'PARENT' : 'CHILD');
       setSelectedMosqueId('');
+      resetPaymentState();
       setCompanionStep(2);
     } catch {
       setErrorMsg('ارتباط با سرور برقرار نشد.');
@@ -292,12 +381,16 @@ export default function RegisterPage() {
   async function handleCompanionSubmit(e: React.FormEvent) {
     e.preventDefault();
     setErrorMsg('');
-    if (!selectedMosqueId) {
+    if (!selectedMosqueId || !selectedMosque) {
       setErrorMsg('لطفاً یک مسجد را برای همراه انتخاب کنید.');
       return;
     }
     if (cRequiresParentMobile && !cParentMobile.trim()) {
       setErrorMsg('برای افراد زیر ۱۸ سال وارد کردن شماره تماس ولی ضروری است.');
+      return;
+    }
+    if (selectedMosque.feeToman > 0 && paymentMethod === 'CARD_TO_CARD' && !receiptDataUrl) {
+      setErrorMsg('برای پرداخت کارت‌به‌کارت، بارگذاری تصویر رسید واریزی الزامی است.');
       return;
     }
 
@@ -322,6 +415,13 @@ export default function RegisterPage() {
           if (parentNationalCode.trim()) fd.append('parentNationalCode', parentNationalCode);
           if (linkedFamilyGroupId) fd.append('familyGroupId', linkedFamilyGroupId);
         }
+        if (selectedMosque.feeToman > 0) {
+          fd.append('paymentMethod', paymentMethod);
+          if (paymentMethod === 'CARD_TO_CARD' && receiptDataUrl) {
+            fd.append('paymentReceiptData', receiptDataUrl);
+            if (paymentReference.trim()) fd.append('paymentReference', paymentReference.trim());
+          }
+        }
         fd.append('photo', photoFile);
         res = await fetch('/api/public/register', { method: 'POST', body: fd });
       } else {
@@ -340,10 +440,18 @@ export default function RegisterPage() {
             parentMobile: cParentMobile.trim() || null,
             cycleMosqueId: selectedMosqueId,
             familyRole: isSelectedFamilyProgram ? familyRole : null,
-            parentNationalCode: isSelectedFamilyProgram && parentNationalCode.trim()
-              ? parentNationalCode
-              : null,
+            parentNationalCode:
+              isSelectedFamilyProgram && parentNationalCode.trim() ? parentNationalCode : null,
             familyGroupId: isSelectedFamilyProgram ? linkedFamilyGroupId : null,
+            paymentMethod: selectedMosque.feeToman > 0 ? paymentMethod : 'AT_MOSQUE',
+            paymentReceiptData:
+              selectedMosque.feeToman > 0 && paymentMethod === 'CARD_TO_CARD'
+                ? receiptDataUrl
+                : null,
+            paymentReference:
+              selectedMosque.feeToman > 0 && paymentMethod === 'CARD_TO_CARD'
+                ? paymentReference.trim() || null
+                : null,
           }),
         });
       }
@@ -373,6 +481,7 @@ export default function RegisterPage() {
     setCGender('');
     setPhotoFile(null);
     setSelectedMosqueId('');
+    resetPaymentState();
     setCompanionStep(1);
     setMode('COMPANION');
   }
@@ -384,13 +493,194 @@ export default function RegisterPage() {
   }));
   const days = Array.from({ length: 31 }, (_, i) => String(i + 1).padStart(2, '0'));
 
+  function renderPaymentSection() {
+    if (!selectedMosque || selectedMosque.feeToman <= 0) return null;
+
+    return (
+      <section className="space-y-4 rounded-2xl border-2 border-amber-500/40 bg-[#faf7f0] p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="flex items-center gap-2 text-base font-extrabold text-slate-900">
+            <Wallet className="h-5 w-5 text-[#0d5c57]" aria-hidden="true" />
+            <span>نحوه پرداخت هزینه ثبت‌نام</span>
+          </h3>
+          <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-extrabold text-amber-950">
+            مبلغ قابل پرداخت: {formatToman(selectedMosque.feeToman)}
+          </span>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label
+            className={`flex cursor-pointer items-start gap-2.5 rounded-xl border-2 bg-white p-3.5 transition ${
+              paymentMethod === 'CARD_TO_CARD'
+                ? 'border-[#0d5c57] bg-emerald-50/50'
+                : 'border-slate-200 hover:border-slate-300'
+            }`}
+          >
+            <input
+              type="radio"
+              name="paymentMethod"
+              value="CARD_TO_CARD"
+              checked={paymentMethod === 'CARD_TO_CARD'}
+              onChange={() => setPaymentMethod('CARD_TO_CARD')}
+              className="mt-1 h-4 w-4 accent-[#0d5c57]"
+            />
+            <div>
+              <span className="block text-sm font-bold text-slate-900">
+                پرداخت کارت‌به‌کارت (ارسال رسید)
+              </span>
+              <span className="mt-0.5 block text-xs leading-5 text-slate-600">
+                مبلغ را کارت‌به‌کارت کرده و تصویر رسید را بفرستید تا پیش از صدور کارت تأیید شود.
+              </span>
+            </div>
+          </label>
+
+          <label
+            className={`flex cursor-pointer items-start gap-2.5 rounded-xl border-2 bg-white p-3.5 transition ${
+              paymentMethod === 'AT_MOSQUE'
+                ? 'border-amber-600 bg-amber-50/50'
+                : 'border-slate-200 hover:border-slate-300'
+            }`}
+          >
+            <input
+              type="radio"
+              name="paymentMethod"
+              value="AT_MOSQUE"
+              checked={paymentMethod === 'AT_MOSQUE'}
+              onChange={() => setPaymentMethod('AT_MOSQUE')}
+              className="mt-1 h-4 w-4 accent-amber-700"
+            />
+            <div>
+              <span className="block text-sm font-bold text-slate-900">
+                پرداخت درب مسجد هنگام ورود
+              </span>
+              <span className="mt-0.5 block text-xs leading-5 text-slate-600">
+                نیازی به ارسال رسید نیست؛ بدون مرحله بررسی واریزی بررسی می‌شوید و مبلغ روی کارت
+                ثبت می‌شود.
+              </span>
+            </div>
+          </label>
+        </div>
+
+        {paymentMethod === 'CARD_TO_CARD' ? (
+          <div className="space-y-4 rounded-xl border border-emerald-200 bg-white p-4">
+            {paymentInfo.cardNumber ? (
+              <div className="rounded-xl border border-amber-300 bg-amber-50/70 p-3.5 text-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="block text-xs text-slate-600">
+                      شماره کارت جهت واریز ({paymentInfo.bankName || 'بانکی'})
+                    </span>
+                    <p
+                      className="mt-1 font-mono text-lg font-black tracking-wider text-slate-950"
+                      dir="ltr"
+                    >
+                      {toPersianDigits(paymentInfo.cardNumber)}
+                    </p>
+                    {paymentInfo.cardOwner ? (
+                      <p className="mt-0.5 text-xs font-semibold text-slate-700">
+                        به نام: {paymentInfo.cardOwner}
+                      </p>
+                    ) : null}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={copyCardNumber}
+                    className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-amber-400 bg-white px-3 text-xs font-bold text-amber-950 hover:bg-amber-100"
+                  >
+                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{copiedCard ? 'کپی شد' : 'کپی شماره کارت'}</span>
+                  </button>
+                </div>
+                {paymentInfo.instructions ? (
+                  <p className="mt-2 border-t border-amber-200 pt-2 text-xs leading-5 text-slate-700">
+                    {paymentInfo.instructions}
+                  </p>
+                ) : null}
+              </div>
+            ) : (
+              <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950">
+                شماره کارت واریزی هنوز در تنظیمات سامانه ثبت نشده است؛ در صورت واریز هماهنگ‌شده
+                تصویر رسید را بارگذاری کنید یا گزینه «پرداخت درب مسجد» را انتخاب نمایید.
+              </div>
+            )}
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label htmlFor="receiptFile" className="mb-1.5 block text-xs font-bold text-slate-800">
+                  تصویر رسید واریزی <span className="text-red-600">*</span>
+                </label>
+                <label
+                  htmlFor="receiptFile"
+                  className="flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-[#0d5c57] bg-emerald-50/40 px-3 py-2 text-xs font-bold text-[#0d5c57] hover:bg-emerald-50"
+                >
+                  {compressingReceipt ? (
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Upload className="h-4 w-4" aria-hidden="true" />
+                  )}
+                  <span>{receiptDataUrl ? 'تغییر تصویر رسید' : 'انتخاب عکس رسید (JPG / PNG)'}</span>
+                </label>
+                <input
+                  id="receiptFile"
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={(e) => handleReceiptFileChange(e.target.files?.[0] || null)}
+                  className="sr-only"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="payRef" className="mb-1.5 block text-xs font-bold text-slate-800">
+                  شماره پیگیری / ۴ رقم آخر کارت (اختیاری)
+                </label>
+                <input
+                  id="payRef"
+                  dir="ltr"
+                  placeholder="مثلاً 654321"
+                  value={paymentReference}
+                  onChange={(e) => setPaymentReference(e.target.value)}
+                  className="min-h-12 w-full rounded-xl border border-slate-300 px-3.5 text-left text-sm"
+                />
+              </div>
+            </div>
+
+            {receiptDataUrl ? (
+              <div className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50/60 p-2.5">
+                <img
+                  src={receiptDataUrl}
+                  alt="پیش‌نمایش رسید واریزی"
+                  className="h-20 w-20 rounded-lg border border-emerald-300 object-cover"
+                />
+                <div className="text-xs text-emerald-950">
+                  <p className="font-bold">تصویر رسید آماده ارسال است</p>
+                  <p className="mt-0.5 text-emerald-800">
+                    پس از ثبت درخواست، مدیر مسجد رسید را بررسی و تأیید خواهد کرد.
+                  </p>
+                </div>
+              </div>
+            ) : null}
+          </div>
+        ) : (
+          <div className="flex items-center gap-2 rounded-xl border border-amber-300 bg-white p-3 text-xs text-amber-950">
+            <CreditCard className="h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
+            <span>
+              درخواست شما مستقیماً برای تأیید مدیر مسجد ارسال می‌شود و عبارت «پرداخت درب مسجد» روی
+              کارت ورودی درج خواهد شد.
+            </span>
+          </div>
+        )}
+      </section>
+    );
+  }
+
   function renderMosqueList(list: EligibleMosque[], age: number | null) {
     return (
       <div className="space-y-4">
         {age !== null ? (
           <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-950">
-            بر اساس تاریخ تولد و جنسیت ثبت‌شده (سن در شروع اعتکاف: <strong>{toPersianDigits(age)} سال</strong>)،
-            مساجد متناسب با شرایط شما نمایش داده شده است.
+            بر اساس تاریخ تولد و جنسیت ثبت‌شده (سن در شروع اعتکاف:{' '}
+            <strong>{toPersianDigits(age)} سال</strong>)، مساجد متناسب با شرایط شما نمایش داده شده
+            است.
           </div>
         ) : null}
 
@@ -400,16 +690,14 @@ export default function RegisterPage() {
           </div>
         ) : (
           <fieldset className="space-y-3">
-            <legend className="text-sm font-bold text-slate-900">
-              یک مسجد را انتخاب کنید:
-            </legend>
+            <legend className="text-sm font-bold text-slate-900">یک مسجد را انتخاب کنید:</legend>
             {list.map((m) => (
               <label
                 key={m.id}
                 className={`block rounded-2xl border p-4 transition ${
                   m.isFull
                     ? 'cursor-not-allowed border-slate-200 bg-slate-100 opacity-75'
-                    : 'cursor-pointer border-slate-300 bg-white hover:border-emerald-600 has-[:checked]:border-emerald-800 has-[:checked]:bg-emerald-50/70'
+                    : 'cursor-pointer border-slate-300 bg-white hover:border-[#0d5c57] has-[:checked]:border-[#0d5c57] has-[:checked]:bg-emerald-50/70'
                 }`}
               >
                 <div className="flex items-start gap-3">
@@ -420,7 +708,7 @@ export default function RegisterPage() {
                     disabled={m.isFull}
                     checked={selectedMosqueId === m.id}
                     onChange={() => setSelectedMosqueId(m.id)}
-                    className="mt-1 h-4 w-4 accent-emerald-800"
+                    className="mt-1 h-4 w-4 accent-[#0d5c57]"
                   />
                   <div className="min-w-0 flex-1 space-y-1.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -481,7 +769,7 @@ export default function RegisterPage() {
                   name="familyRole"
                   checked={familyRole === 'PARENT'}
                   onChange={() => setFamilyRole('PARENT')}
-                  className="accent-emerald-800"
+                  className="accent-[#0d5c57]"
                 />
                 <span>والد (مادر / پدر)</span>
               </label>
@@ -491,7 +779,7 @@ export default function RegisterPage() {
                   name="familyRole"
                   checked={familyRole === 'CHILD'}
                   onChange={() => setFamilyRole('CHILD')}
-                  className="accent-emerald-800"
+                  className="accent-[#0d5c57]"
                 />
                 <span>فرزند</span>
               </label>
@@ -516,6 +804,8 @@ export default function RegisterPage() {
           </div>
         ) : null}
 
+        {renderPaymentSection()}
+
         {enablePhoto && list.length > 0 ? (
           <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
             <label htmlFor="regPhoto" className="mb-1.5 block text-sm font-medium text-slate-800">
@@ -526,7 +816,7 @@ export default function RegisterPage() {
               type="file"
               accept="image/png,image/jpeg,image/webp"
               onChange={(e) => setPhotoFile(e.target.files?.[0] || null)}
-              className="block w-full text-xs text-slate-600 file:ml-3 file:rounded-lg file:border-0 file:bg-emerald-800 file:px-3 file:py-2 file:font-semibold file:text-white"
+              className="block w-full text-xs text-slate-600 file:ml-3 file:rounded-lg file:border-0 file:bg-[#0d5c57] file:px-3 file:py-2 file:font-semibold file:text-white"
             />
           </div>
         ) : null}
@@ -535,7 +825,7 @@ export default function RegisterPage() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50">
+    <div className="islamic-bg min-h-screen">
       <PublicHeader />
       <main className="mx-auto max-w-3xl px-4 py-8">
         <div className="mb-6">
@@ -548,7 +838,7 @@ export default function RegisterPage() {
         </div>
 
         {loadingInit ? (
-          <div className="flex items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white p-12 text-slate-500">
+          <div className="gold-border-frame flex items-center justify-center gap-2 rounded-2xl bg-white p-12 text-slate-500">
             <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
             <span>در حال آماده‌سازی فهرست مساجد...</span>
           </div>
@@ -569,7 +859,7 @@ export default function RegisterPage() {
             </div>
           </div>
         ) : successData ? (
-          <div className="space-y-6 rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-xs">
+          <div className="gold-border-frame space-y-6 rounded-3xl bg-white p-8 text-center">
             <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-100 text-emerald-800">
               <CheckCircle2 className="h-9 w-9" aria-hidden="true" />
             </div>
@@ -577,15 +867,20 @@ export default function RegisterPage() {
               درخواست شما با موفقیت ثبت شد
             </h2>
             <p className="mx-auto max-w-md text-sm leading-7 text-slate-600">
-              ثبت‌نام <strong>{successData.registration.firstName} {successData.registration.lastName}</strong> در{' '}
-              <strong>{successData.mosqueName}</strong> ثبت شد و هم‌اکنون منتظر بررسی مدیر مسجد است.
-              نتیجه تأیید و کارت دیجیتال اعتکاف از طریق پیامک و همین‌طور در حساب کاربری شما اعلام می‌شود.
+              ثبت‌نام{' '}
+              <strong>
+                {successData.registration.firstName} {successData.registration.lastName}
+              </strong>{' '}
+              در <strong>{successData.mosqueName}</strong> ثبت شد.{' '}
+              {successData.registration.paymentMethod === 'CARD_TO_CARD'
+                ? 'مدیر مسجد پس از بررسی تصویر رسید واریزی، پرونده شما را تأیید و کارت دیجیتال را صادر می‌کند.'
+                : 'چون گزینه پرداخت درب مسجد را انتخاب کرده‌اید، درخواستتان مستقیم برای تأیید مدیر مسجد ارسال شد.'}
             </p>
 
             <div className="flex flex-wrap justify-center gap-3 pt-2">
               <Link
                 href="/account"
-                className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-emerald-800 px-5 text-sm font-bold text-white hover:bg-emerald-900"
+                className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#0d5c57] px-5 text-sm font-bold text-white hover:bg-[#094743]"
               >
                 <UserCheck className="h-4 w-4" aria-hidden="true" />
                 <span>مشاهده وضعیت در حساب کاربری</span>
@@ -610,7 +905,7 @@ export default function RegisterPage() {
           </div>
         ) : member ? (
           <div className="space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+            <div className="gold-border-frame flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white p-4">
               <div className="space-y-0.5 text-sm">
                 <p className="font-bold text-slate-900">
                   {member.firstName} {member.lastName}
@@ -623,19 +918,19 @@ export default function RegisterPage() {
               </div>
               <Link
                 href="/account"
-                className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-50"
+                className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-[#0d5c57] hover:bg-emerald-50"
               >
                 ویرایش مشخصات در حساب کاربری
               </Link>
             </div>
 
-            <div className="grid grid-cols-2 gap-2 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xs">
+            <div className="gold-border-frame grid grid-cols-2 gap-2 rounded-2xl bg-white p-1.5">
               <button
                 type="button"
                 onClick={() => switchMode('SELF')}
                 className={`min-h-11 rounded-xl px-4 text-sm font-bold transition ${
                   mode === 'SELF'
-                    ? 'bg-emerald-800 text-white'
+                    ? 'bg-[#0d5c57] text-white'
                     : 'text-slate-700 hover:bg-slate-100'
                 }`}
               >
@@ -646,7 +941,7 @@ export default function RegisterPage() {
                 onClick={() => switchMode('COMPANION')}
                 className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-4 text-sm font-bold transition ${
                   mode === 'COMPANION'
-                    ? 'bg-emerald-800 text-white'
+                    ? 'bg-[#0d5c57] text-white'
                     : 'text-slate-700 hover:bg-slate-100'
                 }`}
               >
@@ -655,7 +950,7 @@ export default function RegisterPage() {
               </button>
             </div>
 
-            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-7">
+            <div className="gold-border-frame rounded-3xl bg-white p-5 sm:p-7">
               {errorMsg ? (
                 <div
                   role="alert"
@@ -673,8 +968,8 @@ export default function RegisterPage() {
                   {selfMosques.length > 0 ? (
                     <button
                       type="submit"
-                      disabled={submitting || !selectedMosqueId}
-                      className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-emerald-800 px-6 text-base font-bold text-white hover:bg-emerald-900 disabled:opacity-50"
+                      disabled={submitting || !selectedMosqueId || compressingReceipt}
+                      className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#0d5c57] px-6 text-base font-bold text-white hover:bg-[#094743] disabled:opacity-50"
                     >
                       {submitting ? (
                         <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
@@ -758,23 +1053,23 @@ export default function RegisterPage() {
                         جنسیت همراه <span className="text-red-600">*</span>
                       </span>
                       <div className="grid grid-cols-2 gap-2">
-                        <label className="flex min-h-12 cursor-pointer items-center gap-2 rounded-xl border border-slate-300 px-3 text-sm has-[:checked]:border-emerald-800 has-[:checked]:bg-emerald-50">
+                        <label className="flex min-h-12 cursor-pointer items-center gap-2 rounded-xl border border-slate-300 px-3 text-sm has-[:checked]:border-[#0d5c57] has-[:checked]:bg-emerald-50">
                           <input
                             type="radio"
                             name="cGender"
                             checked={cGender === 'MALE'}
                             onChange={() => setCGender('MALE')}
-                            className="accent-emerald-800"
+                            className="accent-[#0d5c57]"
                           />
                           <span>آقا / پسر</span>
                         </label>
-                        <label className="flex min-h-12 cursor-pointer items-center gap-2 rounded-xl border border-slate-300 px-3 text-sm has-[:checked]:border-emerald-800 has-[:checked]:bg-emerald-50">
+                        <label className="flex min-h-12 cursor-pointer items-center gap-2 rounded-xl border border-slate-300 px-3 text-sm has-[:checked]:border-[#0d5c57] has-[:checked]:bg-emerald-50">
                           <input
                             type="radio"
                             name="cGender"
                             checked={cGender === 'FEMALE'}
                             onChange={() => setCGender('FEMALE')}
-                            className="accent-emerald-800"
+                            className="accent-[#0d5c57]"
                           />
                           <span>خانم / دختر</span>
                         </label>
@@ -843,7 +1138,7 @@ export default function RegisterPage() {
                   <button
                     type="submit"
                     disabled={submitting}
-                    className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-emerald-800 px-5 text-base font-bold text-white hover:bg-emerald-900 disabled:opacity-60"
+                    className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#0d5c57] px-5 text-base font-bold text-white hover:bg-[#094743] disabled:opacity-60"
                   >
                     {submitting ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" /> : null}
                     <span>نمایش مساجد متناسب با همراه</span>
@@ -858,7 +1153,7 @@ export default function RegisterPage() {
                     <button
                       type="button"
                       onClick={() => setCompanionStep(1)}
-                      className="text-xs font-semibold text-emerald-800 hover:underline"
+                      className="text-xs font-semibold text-[#0d5c57] hover:underline"
                     >
                       بازگشت به مشخصات همراه
                     </button>
@@ -867,7 +1162,8 @@ export default function RegisterPage() {
                   {cRequiresParentMobile ? (
                     <div>
                       <label htmlFor="cParentMob" className="mb-1 block text-sm font-medium">
-                        شماره تماس ولی (ضروری برای زیر ۱۸ سال) <span className="text-red-600">*</span>
+                        شماره تماس ولی (ضروری برای زیر ۱۸ سال){' '}
+                        <span className="text-red-600">*</span>
                       </label>
                       <input
                         id="cParentMob"
@@ -888,8 +1184,8 @@ export default function RegisterPage() {
                   {companionMosques.length > 0 ? (
                     <button
                       type="submit"
-                      disabled={submitting || !selectedMosqueId}
-                      className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-emerald-800 px-5 text-base font-bold text-white hover:bg-emerald-900 disabled:opacity-50"
+                      disabled={submitting || !selectedMosqueId || compressingReceipt}
+                      className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#0d5c57] px-5 text-base font-bold text-white hover:bg-[#094743] disabled:opacity-50"
                     >
                       {submitting ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" /> : null}
                       <span>تأیید و ثبت‌نام همراه</span>

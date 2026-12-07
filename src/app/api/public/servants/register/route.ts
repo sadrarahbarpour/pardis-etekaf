@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { AppError, jsonError, jsonOk } from '@/lib/http';
 import { saveUploadedImage } from '@/lib/storage';
+import { requireMemberAuth } from '@/modules/members/service';
 import { createServantRegistration } from '@/modules/servants/service';
 
 const servantSchema = z.object({
@@ -16,6 +17,7 @@ const servantSchema = z.object({
 
 export async function POST(req: Request) {
   try {
+    const member = await requireMemberAuth();
     const contentType = req.headers.get('content-type') || '';
     let payload: Record<string, unknown>;
     let photoPath: string | null = null;
@@ -47,6 +49,7 @@ export async function POST(req: Request) {
 
     const result = await createServantRegistration({
       ...parsed.data,
+      mobile: member.mobile,
       photoPath,
     });
     return jsonOk(result, 201);

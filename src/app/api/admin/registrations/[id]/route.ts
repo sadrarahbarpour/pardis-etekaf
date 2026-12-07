@@ -3,6 +3,7 @@ import { AppError, jsonError, jsonOk } from '@/lib/http';
 import { requireAuth } from '@/modules/auth/guards';
 import {
   softDeleteRegistration,
+  transferRegistrationMosque,
   updateRegistrationByAdmin,
 } from '@/modules/registrations/service';
 
@@ -13,6 +14,7 @@ const updateRegSchema = z.object({
   parentMobile: z.string().optional().nullable(),
   phaseId: z.string().uuid().optional(),
   extraInfo: z.record(z.unknown()).optional(),
+  targetCycleMosqueId: z.string().uuid().optional(),
 });
 
 export async function PATCH(
@@ -28,7 +30,14 @@ export async function PATCH(
       throw new AppError(parsed.error.issues[0]?.message || 'اطلاعات واردشده معتبر نیست.');
     }
 
-    const updated = await updateRegistrationByAdmin(id, parsed.data, session);
+    const { targetCycleMosqueId, ...fieldUpdates } = parsed.data;
+    let updated = await updateRegistrationByAdmin(id, fieldUpdates, session);
+
+    if (targetCycleMosqueId && targetCycleMosqueId !== updated.cycleMosqueId) {
+      const transferred = await transferRegistrationMosque(id, targetCycleMosqueId, session);
+      updated = transferred.registration;
+    }
+
     return jsonOk({ registration: updated });
   } catch (err) {
     return jsonError(err);

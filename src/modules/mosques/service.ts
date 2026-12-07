@@ -85,6 +85,58 @@ export async function updateMosque(
   return updated;
 }
 
+export async function deleteMosque(id: string) {
+  const db = getDb();
+  const [existing] = await db
+    .select()
+    .from(schema.mosques)
+    .where(eq(schema.mosques.id, id))
+    .limit(1);
+
+  if (!existing) {
+    throw new AppError('مسجد مورد نظر یافت نشد.', 404, 'NOT_FOUND');
+  }
+
+  const [regRef] = await db
+    .select({ id: schema.registrations.id })
+    .from(schema.registrations)
+    .where(and(eq(schema.registrations.mosqueId, id), isNull(schema.registrations.deletedAt)))
+    .limit(1);
+
+  if (regRef) {
+    throw new AppError(
+      'این مسجد دارای پرونده ثبت‌نام معتکف است و قابل حذف نیست. می‌توانید آن را غیرفعال کنید.',
+      409,
+      'MOSQUE_HAS_REGISTRATIONS'
+    );
+  }
+
+  const [srvRef] = await db
+    .select({ id: schema.servants.id })
+    .from(schema.servants)
+    .where(and(eq(schema.servants.mosqueId, id), isNull(schema.servants.deletedAt)))
+    .limit(1);
+
+  if (srvRef) {
+    throw new AppError(
+      'این مسجد دارای درخواست خادم ثبت‌شده است و قابل حذف نیست. می‌توانید آن را غیرفعال کنید.',
+      409,
+      'MOSQUE_HAS_SERVANTS'
+    );
+  }
+
+  await db.transaction(async (tx) => {
+    await tx.delete(schema.registrations).where(eq(schema.registrations.mosqueId, id));
+    await tx.delete(schema.servants).where(eq(schema.servants.mosqueId, id));
+    await tx.delete(schema.cardTemplates).where(eq(schema.cardTemplates.mosqueId, id));
+    await tx.delete(schema.mosqueAdmins).where(eq(schema.mosqueAdmins.mosqueId, id));
+    await tx.delete(schema.cycleMosques).where(eq(schema.cycleMosques.mosqueId, id));
+    await tx.delete(schema.mosques).where(eq(schema.mosques.id, id));
+  });
+
+  return existing;
+}
+
 export async function listCycleMosquesWithStats(
   cycleId: string,
   capacityMode: CapacityMode,

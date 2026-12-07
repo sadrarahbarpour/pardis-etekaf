@@ -47,7 +47,7 @@
   }
 
   body {
-    background-color: #f8fafc;
+    background-color: #faf7f0;
     color: #0f172a;
     line-height: 1.7;
     overflow-x: hidden;
@@ -65,7 +65,7 @@
   textarea:focus-visible,
   button:focus-visible,
   a:focus-visible {
-    outline: 3px solid #0f766e;
+    outline: 3px solid #0d5c57;
     outline-offset: 2px;
   }
 
@@ -76,15 +76,36 @@
   }
 }
 
+/* نقوش سنتی ایرانی-اسلامی (کاشی فیروزه‌ای و گره‌چینی طلایی) */
+.islamic-bg {
+  background-color: #faf7f0;
+  background-image: url("data:image/svg+xml,%3Csvg width='72' height='72' viewBox='0 0 72 72' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23c89b3c' stroke-opacity='0.14' stroke-width='1'%3E%3Cpath d='M36 4 L44 28 L68 36 L44 44 L36 68 L28 44 L4 36 L28 28 Z'/%3E%3Ccircle cx='36' cy='36' r='10'/%3E%3Cpath d='M0 0 L14 14 M72 0 L58 14 M0 72 L14 58 M72 72 L58 58'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+.islamic-hero-pattern {
+  background-image: url("data:image/svg+xml,%3Csvg width='84' height='84' viewBox='0 0 84 84' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23f5d07a' stroke-opacity='0.14' stroke-width='1.1'%3E%3Cpath d='M42 6 L52 32 L78 42 L52 52 L42 78 L32 52 L6 42 L32 32 Z'/%3E%3Ccircle cx='42' cy='42' r='14'/%3E%3Ccircle cx='42' cy='42' r='4'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+.gold-border-frame {
+  border: 1.5px solid rgba(200, 155, 60, 0.45);
+  box-shadow: 0 10px 30px -12px rgba(13, 92, 87, 0.14);
+}
+
 .table-wrapper {
   overflow-x: auto;
-  max-inline-size: 100%;
+  -webkit-overflow-scrolling: touch;
 }
 
 @media print {
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
   body {
     background: #ffffff !important;
   }
+
   .no-print {
     display: none !important;
   }

@@ -11,6 +11,10 @@ export interface SystemSettingsView {
   enableApplicantPhoto: boolean;
   certificateRequireAttendance: boolean;
   certificateOfficialText: string;
+  paymentCardNumber: string;
+  paymentCardOwner: string;
+  paymentBankName: string;
+  paymentInstructions: string;
 }
 
 export const DEFAULT_CERTIFICATE_TEXT =
@@ -19,8 +23,9 @@ export const DEFAULT_CERTIFICATE_TEXT =
 function resolveDefaultBaseUrl(): string {
   return (
     process.env.APP_BASE_URL ||
+    process.env.URL ||
     process.env.RENDER_EXTERNAL_URL ||
-    'http://localhost:3000'
+    (process.env.SPACE_HOST ? `https://${process.env.SPACE_HOST}` : 'http://localhost:3000')
   ).replace(/\/+$/, '');
 }
 
@@ -31,6 +36,11 @@ const DEFAULT_SETTINGS: SystemSettingsView = {
   enableApplicantPhoto: false,
   certificateRequireAttendance: false,
   certificateOfficialText: DEFAULT_CERTIFICATE_TEXT,
+  paymentCardNumber: '',
+  paymentCardOwner: '',
+  paymentBankName: '',
+  paymentInstructions:
+    'پس از واریز هزینه ثبت‌نام به شماره کارت بالا، تصویر واضح رسید پرداخت را بارگذاری کنید تا پس از تأیید مدیر مسجد کارت دیجیتال برایتان صادر شود.',
 };
 
 export async function getSystemSettings(): Promise<SystemSettingsView> {
@@ -63,6 +73,22 @@ export async function getSystemSettings(): Promise<SystemSettingsView> {
       typeof map.get('certificateOfficialText') === 'string'
         ? (map.get('certificateOfficialText') as string)
         : DEFAULT_SETTINGS.certificateOfficialText,
+    paymentCardNumber:
+      typeof map.get('paymentCardNumber') === 'string'
+        ? (map.get('paymentCardNumber') as string)
+        : DEFAULT_SETTINGS.paymentCardNumber,
+    paymentCardOwner:
+      typeof map.get('paymentCardOwner') === 'string'
+        ? (map.get('paymentCardOwner') as string)
+        : DEFAULT_SETTINGS.paymentCardOwner,
+    paymentBankName:
+      typeof map.get('paymentBankName') === 'string'
+        ? (map.get('paymentBankName') as string)
+        : DEFAULT_SETTINGS.paymentBankName,
+    paymentInstructions:
+      typeof map.get('paymentInstructions') === 'string'
+        ? (map.get('paymentInstructions') as string)
+        : DEFAULT_SETTINGS.paymentInstructions,
   };
 }
 
@@ -109,6 +135,34 @@ export async function updateSystemSettings(
       key: 'certificateOfficialText',
       value: input.certificateOfficialText.trim(),
       desc: 'متن رسمی گواهی حضور مدارس',
+    });
+  }
+  if (input.paymentCardNumber !== undefined) {
+    entries.push({
+      key: 'paymentCardNumber',
+      value: input.paymentCardNumber.trim(),
+      desc: 'شماره کارت جهت واریز کارت‌به‌کارت اعتکاف',
+    });
+  }
+  if (input.paymentCardOwner !== undefined) {
+    entries.push({
+      key: 'paymentCardOwner',
+      value: input.paymentCardOwner.trim(),
+      desc: 'نام صاحب کارت بانکی',
+    });
+  }
+  if (input.paymentBankName !== undefined) {
+    entries.push({
+      key: 'paymentBankName',
+      value: input.paymentBankName.trim(),
+      desc: 'نام بانک صادرکننده کارت',
+    });
+  }
+  if (input.paymentInstructions !== undefined) {
+    entries.push({
+      key: 'paymentInstructions',
+      value: input.paymentInstructions.trim(),
+      desc: 'راهنمای پرداخت کارت‌به‌کارت برای معتکفین',
     });
   }
 

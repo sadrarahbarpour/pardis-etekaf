@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Building2, Plus, Save } from 'lucide-react';
+import { Building2, Edit3, Plus, Save, Trash2 } from 'lucide-react';
 import { ACCEPTED_GENDER_LABELS, PROGRAM_TYPE_LABELS } from '@/lib/labels';
 import { formatToman, toPersianDigits } from '@/lib/jalali';
 
@@ -51,6 +51,13 @@ export default function AdminMosquesPage() {
   const [pCap, setPCap] = useState('100');
   const [pFee, setPFee] = useState('900000');
   const [pDesc, setPDesc] = useState('');
+
+  // ویرایش مسجد (سوپر ادمین)
+  const [editingMosque, setEditingMosque] = useState<Mosque | null>(null);
+  const [eName, setEName] = useState('');
+  const [eAddress, setEAddress] = useState('');
+  const [ePhone, setEPhone] = useState('');
+  const [eActive, setEActive] = useState(true);
 
   async function loadAll(targetCycleId?: string) {
     const [meRes, mRes, cRes] = await Promise.all([
@@ -149,6 +156,53 @@ export default function AdminMosquesPage() {
       return;
     }
     setMsg('ظرفیت و هزینه به‌روزرسانی شد.');
+    await loadAll(cycleId);
+  }
+
+  function openEditMosque(m: Mosque) {
+    setEditingMosque(m);
+    setEName(m.name);
+    setEAddress(m.address);
+    setEPhone(m.phone || '');
+    setEActive(m.isActive);
+  }
+
+  async function handleSaveMosque(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingMosque) return;
+    setMsg('');
+    setErr('');
+    const res = await fetch(`/api/admin/mosques/${editingMosque.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: eName,
+        address: eAddress,
+        phone: ePhone || null,
+        isActive: eActive,
+      }),
+    });
+    const json = await res.json();
+    if (!json.ok) {
+      setErr(json.error || 'خطا در ویرایش مسجد.');
+      return;
+    }
+    setEditingMosque(null);
+    setMsg('اطلاعات مسجد ویرایش شد.');
+    await loadAll(cycleId);
+  }
+
+  async function handleDeleteMosque(m: Mosque) {
+    if (!window.confirm(`آیا از حذف «${m.name}» اطمینان دارید؟`)) return;
+    setMsg('');
+    setErr('');
+    const res = await fetch(`/api/admin/mosques/${m.id}`, { method: 'DELETE' });
+    const json = await res.json();
+    if (!json.ok) {
+      setErr(json.error || 'حذف مسجد انجام نشد.');
+      return;
+    }
+    setMsg(`مسجد «${m.name}» حذف شد.`);
     await loadAll(cycleId);
   }
 
@@ -320,6 +374,123 @@ export default function AdminMosquesPage() {
           ))}
         </div>
       </section>
+
+      {role === 'SUPER_ADMIN' ? (
+        <section className="rounded-2xl border border-slate-200 bg-white p-5">
+          <h2 className="mb-4 text-base font-bold text-slate-900">
+            فهرست مساجد شهرستان ({toPersianDigits(mosques.length)})
+          </h2>
+          <div className="space-y-2.5">
+            {mosques.map((m) => (
+              <div
+                key={m.id}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 p-3.5"
+              >
+                <div>
+                  <div className="flex items-center gap-2">
+                    <p className="font-bold text-slate-900">{m.name}</p>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                        m.isActive
+                          ? 'bg-emerald-100 text-emerald-900'
+                          : 'bg-slate-200 text-slate-600'
+                      }`}
+                    >
+                      {m.isActive ? 'فعال' : 'غیرفعال'}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-xs text-slate-600">
+                    {m.address} {m.phone ? `• تلفن: ${toPersianDigits(m.phone)}` : ''}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => openEditMosque(m)}
+                    className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-slate-300 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                  >
+                    <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>ویرایش</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteMosque(m)}
+                    className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-3 text-xs font-semibold text-red-800 hover:bg-red-100"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>حذف</span>
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      {editingMosque ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+        >
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+            <h2 className="text-lg font-bold text-slate-900">ویرایش مشخصات مسجد</h2>
+            <form onSubmit={handleSaveMosque} className="mt-4 space-y-3">
+              <div>
+                <label className="mb-1 block text-xs font-medium">نام مسجد</label>
+                <input
+                  required
+                  value={eName}
+                  onChange={(e) => setEName(e.target.value)}
+                  className="min-h-11 w-full rounded-xl border border-slate-300 px-3 text-sm"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium">نشانی کامل</label>
+                <input
+                  required
+                  value={eAddress}
+                  onChange={(e) => setEAddress(e.target.value)}
+                  className="min-h-11 w-full rounded-xl border border-slate-300 px-3 text-sm"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium">شماره تماس</label>
+                <input
+                  dir="ltr"
+                  value={ePhone}
+                  onChange={(e) => setEPhone(e.target.value)}
+                  className="min-h-11 w-full rounded-xl border border-slate-300 px-3 text-left text-sm"
+                />
+              </div>
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={eActive}
+                  onChange={(e) => setEActive(e.target.checked)}
+                  className="h-4 w-4 accent-emerald-800"
+                />
+                <span>مسجد فعال باشد</span>
+              </label>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingMosque(null)}
+                  className="min-h-10 rounded-xl border border-slate-300 px-4 text-xs font-semibold text-slate-700"
+                >
+                  انصراف
+                </button>
+                <button
+                  type="submit"
+                  className="min-h-10 rounded-xl bg-emerald-800 px-5 text-xs font-bold text-white hover:bg-emerald-900"
+                >
+                  ذخیره تغییرات
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

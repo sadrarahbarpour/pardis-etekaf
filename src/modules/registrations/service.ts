@@ -20,7 +20,7 @@ import { getOccupiedCountForCycleMosque } from '@/modules/mosques/service';
 import { getSystemSettings } from '@/modules/settings/service';
 import { issueCardForRegistration } from '@/modules/cards/service';
 import { dispatchSms } from '@/modules/sms';
-import { assertMosqueAccess, getAuthorizedMosqueIds } from '@/modules/auth/guards';
+import { assertMosqueAccess, getAuthorizedMosqueIds, requireSuperAdmin } from '@/modules/auth/guards';
 import type { SessionContext } from '@/modules/auth/session';
 import { logAudit } from '@/modules/auth/audit';
 
@@ -184,6 +184,25 @@ export interface PublicRegistrationInput {
   familyRole?: 'PARENT' | 'CHILD' | null;
   parentNationalCode?: string | null;
   familyGroupId?: string | null;
+  paymentMethod?: 'CARD_TO_CARD' | 'AT_MOSQUE';
+  paymentReceiptData?: string | null;
+  paymentReference?: string | null;
+}
+
+const MAX_RECEIPT_DATA_URL_LEN = 2_500_000;
+
+export function validateReceiptDataUrl(raw: string | null | undefined): string {
+  const value = (raw || '').trim();
+  if (!value) {
+    throw new AppError('لطفاً تصویر رسید واریزی را بارگذاری کنید.');
+  }
+  if (value.length > MAX_RECEIPT_DATA_URL_LEN) {
+    throw new AppError('حجم تصویر رسید بسیار زیاد است. لطفاً تصویر با حجم کمتر انتخاب کنید.');
+  }
+  if (!/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(value)) {
+    throw new AppError('فرمت فایل رسید معتبر نیست. فقط تصویر JPG، PNG یا WebP مجاز است.');
+  }
+  return value;
 }
 
 function generateTrackingCode(jalaliYear: number): string {
@@ -410,6 +429,24 @@ export async function createPublicRegistration(
 
     const trackingCode = generateTrackingCode(activeCycle.jalaliYear);
 
+    let paymentMethod: schema.PaymentMethod = 'AT_MOSQUE';
+    let paymentStatus: schema.PaymentStatus = 'PAY_AT_MOSQUE';
+    let paymentReceiptData: string | null = null;
+    let paymentReference: string | null = null;
+
+    if (cm.fee_toman <= 0) {
+      paymentMethod = 'FREE';
+      paymentStatus = 'FREE';
+    } else if (input.paymentMethod === 'CARD_TO_CARD') {
+      paymentMethod = 'CARD_TO_CARD';
+      paymentStatus = 'RECEIPT_SUBMITTED';
+      paymentReceiptData = validateReceiptDataUrl(input.paymentReceiptData);
+      paymentReference = input.paymentReference?.trim() || null;
+    } else {
+      paymentMethod = 'AT_MOSQUE';
+      paymentStatus = 'PAY_AT_MOSQUE';
+    }
+
     const [created] = await tx
       .insert(schema.registrations)
       .values({
@@ -434,7 +471,10 @@ export async function createPublicRegistration(
         status: 'PENDING',
         isDuplicateOverride: Boolean(options?.allowDuplicateOverride),
         feeSnapshotToman: cm.fee_toman,
-        paymentStatus: 'NOT_REQUIRED',
+        paymentMethod,
+        paymentStatus,
+        paymentReceiptData,
+        paymentReference,
       })
       .returning();
 
@@ -553,6 +593,11 @@ export async function listRegistrationsForAdmin(
       status: schema.registrations.status,
       statusReason: schema.registrations.statusReason,
       feeSnapshotToman: schema.registrations.feeSnapshotToman,
+      paymentMethod: schema.registrations.paymentMethod,
+      paymentStatus: schema.registrations.paymentStatus,
+      paymentReceiptData: schema.registrations.paymentReceiptData,
+      paymentReference: schema.registrations.paymentReference,
+      paymentRejectReason: schema.registrations.paymentRejectReason,
       isDuplicateOverride: schema.registrations.isDuplicateOverride,
       createdAt: schema.registrations.createdAt,
       reviewedAt: schema.registrations.reviewedAt,
@@ -595,6 +640,13 @@ export async function approveRegistration(
 
     if (reg.status === 'CANCELLED') {
       throw new AppError('پرونده لغوشده قابل تأیید نیست.');
+    }
+    if (reg.paymentMethod === 'CARD_TO_CARD' && reg.paymentStatus !== 'PAID') {
+      throw new AppError(
+        'ابتدا باید رسید واریزی کارت‌به‌کارت توسط مدیر تأیید شود.',
+        400,
+        'PAYMENT_NOT_VERIFIED'
+      );
     }
 
     // قفل ردیف روی ظرفیت مسجد
@@ -869,4 +921,253 @@ export async function softDeleteRegistration(registrationId: string, session: Se
   });
 
   return deleted;
+}
+
+export async function verifyOrRejectRegistrationPayment(
+  registrationId: string,
+  action: 'VERIFY' | 'REJECT',
+  reason: string | null,
+  session: SessionContext
+) {
+  const db = getDb();
+  const [existing] = await db
+    .select()
+    .from(schema.registrations)
+    .where(and(eq(schema.registrations.id, registrationId), isNull(schema.registrations.deletedAt)))
+    .limit(1);
+
+  if (!existing) throw new AppError('پرونده ثبت‌نام یافت نشد.', 404, 'NOT_FOUND');
+  assertMosqueAccess(session, existing.mosqueId);
+
+  if (existing.status === 'CANCELLED') {
+    throw new AppError('پرونده لغوشده قابل بررسی پرداخت نیست.');
+  }
+  if (action === 'REJECT' && existing.paymentMethod !== 'CARD_TO_CARD') {
+    throw new AppError('رد رسید فقط برای پرداخت‌های کارت‌به‌کارت امکان‌پذیر است.');
+  }
+  if (action === 'VERIFY' && existing.paymentMethod === 'FREE') {
+    throw new AppError('این ثبت‌نام رایگان است.');
+  }
+
+  const nextStatus: schema.PaymentStatus = action === 'VERIFY' ? 'PAID' : 'RECEIPT_REJECTED';
+  const rejectReason =
+    action === 'REJECT' ? reason?.trim() || 'تصویر رسید واریزی مورد تأیید قرار نگرفت.' : null;
+
+  const [updated] = await db
+    .update(schema.registrations)
+    .set({
+      paymentStatus: nextStatus,
+      paymentVerifiedBy: session.userId,
+      paymentVerifiedAt: new Date(),
+      paymentRejectReason: rejectReason,
+      updatedAt: new Date(),
+    })
+    .where(eq(schema.registrations.id, existing.id))
+    .returning();
+
+  await logAudit({
+    session,
+    mosqueId: existing.mosqueId,
+    action:
+      action === 'VERIFY'
+        ? 'REGISTRATION_PAYMENT_VERIFIED'
+        : 'REGISTRATION_PAYMENT_REJECTED',
+    entityType: 'registration',
+    entityId: existing.id,
+    beforeData: { paymentStatus: existing.paymentStatus },
+    afterData: { paymentStatus: nextStatus, paymentRejectReason: rejectReason },
+  });
+
+  if (action === 'REJECT') {
+    await dispatchSms({
+      cycleId: existing.cycleId,
+      mosqueId: existing.mosqueId,
+      recipientMobile: existing.mobile,
+      templateKey: 'REGISTRATION_PAYMENT_REJECTED',
+      messageBody: `سلام ${existing.firstName} عزیز، رسید واریزی شما تأیید نشد (${rejectReason}). لطفاً از بخش حساب کاربری تصویر رسید واضح‌تر ارسال کنید.`,
+    });
+  }
+
+  return updated;
+}
+
+export async function resubmitMemberPaymentReceipt(
+  registrationId: string,
+  memberId: string,
+  receiptData: string,
+  paymentReference?: string | null
+) {
+  const db = getDb();
+  const [existing] = await db
+    .select()
+    .from(schema.registrations)
+    .where(
+      and(
+        eq(schema.registrations.id, registrationId),
+        eq(schema.registrations.memberId, memberId),
+        isNull(schema.registrations.deletedAt)
+      )
+    )
+    .limit(1);
+
+  if (!existing) {
+    throw new AppError('پرونده ثبت‌نام یافت نشد.', 404, 'NOT_FOUND');
+  }
+  if (existing.status === 'CANCELLED' || existing.feeSnapshotToman <= 0) {
+    throw new AppError('امکان ارسال رسید برای این پرونده وجود ندارد.');
+  }
+
+  const validReceipt = validateReceiptDataUrl(receiptData);
+
+  const [updated] = await db
+    .update(schema.registrations)
+    .set({
+      paymentMethod: 'CARD_TO_CARD',
+      paymentStatus: 'RECEIPT_SUBMITTED',
+      paymentReceiptData: validReceipt,
+      paymentReference: paymentReference?.trim() || null,
+      paymentRejectReason: null,
+      updatedAt: new Date(),
+    })
+    .where(eq(schema.registrations.id, existing.id))
+    .returning();
+
+  return updated;
+}
+
+export async function transferRegistrationMosque(
+  registrationId: string,
+  targetCycleMosqueId: string,
+  session: SessionContext
+) {
+  requireSuperAdmin(session);
+  const settings = await getSystemSettings();
+  const db = getDb();
+
+  const transferred = await db.transaction(async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(schema.registrations)
+      .where(and(eq(schema.registrations.id, registrationId), isNull(schema.registrations.deletedAt)))
+      .limit(1);
+
+    if (!existing) throw new AppError('پرونده ثبت‌نام یافت نشد.', 404, 'NOT_FOUND');
+    if (existing.cycleMosqueId === targetCycleMosqueId) {
+      throw new AppError('مسجد و برنامه مقصد با وضعیت فعلی یکسان است.');
+    }
+
+    const lockRes = await tx.execute(
+      sql`SELECT cm.id, cm.cycle_id, cm.mosque_id, cm.capacity, cm.fee_toman, cm.is_active,
+                 m.name AS mosque_name, m.is_active AS mosque_is_active, c.jalali_year
+          FROM cycle_mosques cm
+          INNER JOIN mosques m ON m.id = cm.mosque_id
+          INNER JOIN cycles c ON c.id = cm.cycle_id
+          WHERE cm.id = ${targetCycleMosqueId}
+          FOR UPDATE OF cm`
+    );
+
+    const targetCm = lockRes.rows[0] as
+      | {
+          id: string;
+          cycle_id: string;
+          mosque_id: string;
+          capacity: number;
+          fee_toman: number;
+          is_active: boolean;
+          mosque_name: string;
+          mosque_is_active: boolean;
+          jalali_year: number;
+        }
+      | undefined;
+
+    if (!targetCm || !targetCm.is_active || !targetCm.mosque_is_active) {
+      throw new AppError('مسجد و برنامه مقصد فعال نیست.', 404, 'TARGET_MOSQUE_NOT_FOUND');
+    }
+    if (targetCm.cycle_id !== existing.cycleId) {
+      throw new AppError('انتقال فقط به مساجد همان دوره امکان‌پذیر است.');
+    }
+
+    const occupied = await getOccupiedCountForCycleMosque(
+      tx,
+      targetCm.id,
+      settings.capacityMode,
+      existing.id
+    );
+    if (occupied >= targetCm.capacity) {
+      throw new AppError(
+        `ظرفیت ${targetCm.mosque_name} پر است و امکان انتقال وجود ندارد.`,
+        409,
+        'CAPACITY_EXCEEDED'
+      );
+    }
+
+    let nextPaymentMethod = existing.paymentMethod;
+    let nextPaymentStatus = existing.paymentStatus;
+    if (targetCm.fee_toman <= 0) {
+      nextPaymentMethod = 'FREE';
+      nextPaymentStatus = 'FREE';
+    } else if (existing.paymentMethod === 'FREE') {
+      nextPaymentMethod = 'AT_MOSQUE';
+      nextPaymentStatus = 'PAY_AT_MOSQUE';
+    }
+
+    const [updated] = await tx
+      .update(schema.registrations)
+      .set({
+        cycleMosqueId: targetCm.id,
+        mosqueId: targetCm.mosque_id,
+        feeSnapshotToman: targetCm.fee_toman,
+        paymentMethod: nextPaymentMethod,
+        paymentStatus: nextPaymentStatus,
+        updatedAt: new Date(),
+      })
+      .where(eq(schema.registrations.id, existing.id))
+      .returning();
+
+    let newCard = null;
+    if (existing.status === 'APPROVED') {
+      await tx
+        .update(schema.issuedCards)
+        .set({ status: 'REVOKED', revokedAt: new Date() })
+        .where(
+          and(
+            eq(schema.issuedCards.registrationId, existing.id),
+            eq(schema.issuedCards.status, 'ACTIVE')
+          )
+        );
+      newCard = await issueCardForRegistration(tx, {
+        registrationId: existing.id,
+        cycleId: existing.cycleId,
+        mosqueId: targetCm.mosque_id,
+        jalaliYear: targetCm.jalali_year,
+        issuedByUserId: session.userId,
+      });
+    }
+
+    return {
+      before: existing,
+      registration: updated,
+      targetMosqueName: targetCm.mosque_name,
+      newCard,
+    };
+  });
+
+  await logAudit({
+    session,
+    mosqueId: transferred.registration.mosqueId,
+    action: 'REGISTRATION_TRANSFERRED',
+    entityType: 'registration',
+    entityId: transferred.registration.id,
+    beforeData: {
+      mosqueId: transferred.before.mosqueId,
+      cycleMosqueId: transferred.before.cycleMosqueId,
+    },
+    afterData: {
+      mosqueId: transferred.registration.mosqueId,
+      cycleMosqueId: transferred.registration.cycleMosqueId,
+      targetMosqueName: transferred.targetMosqueName,
+    },
+  });
+
+  return transferred;
 }

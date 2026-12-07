@@ -18,6 +18,12 @@ export async function GET() {
         systemTitle: settings.systemTitle,
         enableApplicantPhoto: settings.enableApplicantPhoto,
       },
+      paymentInfo: {
+        cardNumber: settings.paymentCardNumber,
+        cardOwner: settings.paymentCardOwner,
+        bankName: settings.paymentBankName,
+        instructions: settings.paymentInstructions,
+      },
     });
   } catch (err) {
     return jsonError(err);

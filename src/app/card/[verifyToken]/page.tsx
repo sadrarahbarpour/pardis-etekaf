@@ -50,6 +50,9 @@ export default async function PublicCardPage(props: {
           cardNumber={card.cardNumber}
           programType={card.programType}
           roleTitle={card.roleTitle}
+          paymentMethod={card.paymentMethod}
+          paymentStatus={card.paymentStatus}
+          feeSnapshotToman={card.feeSnapshotToman}
           logoUrl={card.templateLogoPath ? `/api/uploads/${card.templateLogoPath}` : null}
           backgroundUrl={card.templateBgPath ? `/api/uploads/${card.templateBgPath}` : null}
           photoUrl={card.photoPath ? `/api/uploads/${card.photoPath}` : null}

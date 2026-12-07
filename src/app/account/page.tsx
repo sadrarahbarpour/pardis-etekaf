@@ -12,10 +12,17 @@ import {
   Loader2,
   LogOut,
   Phone,
+  Upload,
   UserPlus,
 } from 'lucide-react';
 import { PublicHeader, StatusBadge } from '@/components/PublicHeader';
-import { FAMILY_ROLE_LABELS, GENDER_LABELS, PROGRAM_TYPE_LABELS } from '@/lib/labels';
+import { compressReceiptImage } from '@/lib/image-client';
+import {
+  FAMILY_ROLE_LABELS,
+  GENDER_LABELS,
+  PAYMENT_METHOD_LABELS,
+  PROGRAM_TYPE_LABELS,
+} from '@/lib/labels';
 import { formatJalaliDateTime, formatToman, toPersianDigits } from '@/lib/jalali';
 
 interface MemberInfo {
@@ -47,6 +54,10 @@ interface MemberRegRow {
   status: string;
   statusReason: string | null;
   feeSnapshotToman: number;
+  paymentMethod: string;
+  paymentStatus: string;
+  paymentReference: string | null;
+  paymentRejectReason: string | null;
   familyRole: string | null;
   createdAt: string;
   mosqueName: string;
@@ -91,43 +102,45 @@ export default function MemberAccountPage() {
   const [profileMsg, setProfileMsg] = useState('');
   const [profileErr, setProfileErr] = useState('');
 
-  useEffect(() => {
-    async function load() {
-      try {
-        const [res, statusRes] = await Promise.all([
-          fetch('/api/member/registrations'),
-          fetch('/api/public/registration-status'),
-        ]);
-        if (res.status === 401) {
-          router.replace('/auth?next=/account');
-          return;
-        }
-        const [json, statusJson] = await Promise.all([res.json(), statusRes.json()]);
-        if (statusJson.ok && statusJson.data.phases) {
-          setPhases(statusJson.data.phases);
-        }
-        if (json.ok) {
-          const m = json.data.member as MemberInfo;
-          setMember(m);
-          setRegistrations(json.data.registrations || []);
-          setServantRequests(json.data.servantRequests || []);
-          setFirstName(m.firstName || '');
-          setLastName(m.lastName || '');
-          setNationalCode(m.nationalCode || '');
-          setBirthDateJalali(m.birthDateJalali || '1386/01/01');
-          setGender(m.gender || 'MALE');
-          setPhaseId(m.phaseId || statusJson.data?.phases?.[0]?.id || '');
-          setParentMobile(m.parentMobile || '');
-          if (!m.profileCompleted) {
-            setEditingProfile(true);
-          }
-        }
-      } finally {
-        setLoading(false);
+  const [resubmitBusyId, setResubmitBusyId] = useState<string | null>(null);
+  const [receiptMsg, setReceiptMsg] = useState('');
+  const [receiptErr, setReceiptErr] = useState('');
+
+  async function loadAccount() {
+    const [res, statusRes] = await Promise.all([
+      fetch('/api/member/registrations'),
+      fetch('/api/public/registration-status'),
+    ]);
+    if (res.status === 401) {
+      router.replace('/auth?next=/account');
+      return;
+    }
+    const [json, statusJson] = await Promise.all([res.json(), statusRes.json()]);
+    if (statusJson.ok && statusJson.data.phases) {
+      setPhases(statusJson.data.phases);
+    }
+    if (json.ok) {
+      const m = json.data.member as MemberInfo;
+      setMember(m);
+      setRegistrations(json.data.registrations || []);
+      setServantRequests(json.data.servantRequests || []);
+      setFirstName(m.firstName || '');
+      setLastName(m.lastName || '');
+      setNationalCode(m.nationalCode || '');
+      setBirthDateJalali(m.birthDateJalali || '1386/01/01');
+      setGender(m.gender || 'MALE');
+      setPhaseId(m.phaseId || statusJson.data?.phases?.[0]?.id || '');
+      setParentMobile(m.parentMobile || '');
+      if (!m.profileCompleted) {
+        setEditingProfile(true);
       }
     }
-    load();
-  }, [router]);
+  }
+
+  useEffect(() => {
+    loadAccount().finally(() => setLoading(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   async function handleSaveProfile(e: React.FormEvent) {
     e.preventDefault();
@@ -163,6 +176,32 @@ export default function MemberAccountPage() {
     }
   }
 
+  async function handleResubmitReceipt(regId: string, file: File | null) {
+    if (!file) return;
+    setReceiptErr('');
+    setReceiptMsg('');
+    setResubmitBusyId(regId);
+    try {
+      const compressed = await compressReceiptImage(file);
+      const res = await fetch(`/api/member/registrations/${regId}/receipt`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ paymentReceiptData: compressed }),
+      });
+      const json = await res.json();
+      if (!json.ok) {
+        setReceiptErr(json.error || 'ارسال رسید انجام نشد.');
+        return;
+      }
+      setReceiptMsg('تصویر جدید رسید واریزی ارسال شد و در انتظار بررسی مدیر مسجد است.');
+      await loadAccount();
+    } catch (err) {
+      setReceiptErr(err instanceof Error ? err.message : 'خطا در ارسال تصویر رسید.');
+    } finally {
+      setResubmitBusyId(null);
+    }
+  }
+
   async function handleLogout() {
     await fetch('/api/member/auth/logout', { method: 'POST' });
     router.push('/');
@@ -170,19 +209,19 @@ export default function MemberAccountPage() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50">
+    <div className="islamic-bg min-h-screen">
       <PublicHeader />
       <main className="mx-auto max-w-4xl space-y-6 px-4 py-8">
         {loading ? (
-          <div className="flex items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white p-10 text-sm text-slate-500">
+          <div className="gold-border-frame flex items-center justify-center gap-2 rounded-2xl bg-white p-10 text-sm text-slate-500">
             <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
             <span>در حال دریافت اطلاعات حساب کاربری...</span>
           </div>
         ) : member ? (
           <>
-            <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+            <section className="gold-border-frame flex flex-wrap items-center justify-between gap-4 rounded-3xl bg-white p-5">
               <div className="flex items-center gap-3">
-                <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-800 text-white">
+                <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#0d5c57] text-amber-100">
                   <Phone className="h-5 w-5" aria-hidden="true" />
                 </span>
                 <div>
@@ -201,7 +240,7 @@ export default function MemberAccountPage() {
               <div className="flex flex-wrap gap-2">
                 <Link
                   href="/register"
-                  className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-emerald-800 px-4 text-sm font-bold text-white hover:bg-emerald-900"
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-[#0d5c57] px-4 text-sm font-bold text-white hover:bg-[#094743]"
                 >
                   <UserPlus className="h-4 w-4" aria-hidden="true" />
                   <span>ثبت‌نام در مسجد</span>
@@ -218,7 +257,7 @@ export default function MemberAccountPage() {
             </section>
 
             {/* بخش مشخصات فردی */}
-            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+            <section className="gold-border-frame rounded-3xl bg-white p-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-base font-bold text-slate-900">مشخصات فردی</h2>
                 <button
@@ -243,7 +282,10 @@ export default function MemberAccountPage() {
               ) : null}
 
               {editingProfile ? (
-                <form onSubmit={handleSaveProfile} className="mt-4 space-y-4 border-t border-slate-100 pt-4">
+                <form
+                  onSubmit={handleSaveProfile}
+                  className="mt-4 space-y-4 border-t border-slate-100 pt-4"
+                >
                   {profileErr ? (
                     <div
                       role="alert"
@@ -366,14 +408,14 @@ export default function MemberAccountPage() {
                   <button
                     type="submit"
                     disabled={savingProfile}
-                    className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-emerald-800 px-4 text-xs font-bold text-white hover:bg-emerald-900 disabled:opacity-60"
+                    className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-[#0d5c57] px-4 text-xs font-bold text-white hover:bg-[#094743] disabled:opacity-60"
                   >
                     {savingProfile ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
                     <span>ذخیره تغییرات</span>
                   </button>
                 </form>
               ) : (
-                <dl className="mt-4 grid gap-3 rounded-xl bg-slate-50 p-4 text-xs sm:grid-cols-3 lg:grid-cols-5">
+                <dl className="mt-4 grid gap-3 rounded-xl bg-[#faf7f0] p-4 text-xs sm:grid-cols-3 lg:grid-cols-5">
                   <div>
                     <dt className="text-slate-500">کد ملی</dt>
                     <dd className="mt-0.5 font-mono font-semibold text-slate-900" dir="ltr">
@@ -406,6 +448,19 @@ export default function MemberAccountPage() {
               )}
             </section>
 
+            {receiptMsg ? (
+              <div className="flex items-center gap-2 rounded-xl border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-900">
+                <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>{receiptMsg}</span>
+              </div>
+            ) : null}
+            {receiptErr ? (
+              <div className="flex items-center gap-2 rounded-xl border border-red-300 bg-red-50 p-3 text-sm text-red-900">
+                <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>{receiptErr}</span>
+              </div>
+            ) : null}
+
             {/* ثبت‌نام‌های اعتکاف */}
             <section className="space-y-4">
               <h2 className="text-lg font-bold text-slate-900">
@@ -413,13 +468,13 @@ export default function MemberAccountPage() {
               </h2>
 
               {registrations.length === 0 ? (
-                <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center">
+                <div className="gold-border-frame rounded-3xl bg-white p-8 text-center">
                   <p className="text-sm text-slate-600">
                     هنوز در هیچ مسجدی برای اعتکاف ثبت‌نام نکرده‌اید.
                   </p>
                   <Link
                     href="/register"
-                    className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-xl bg-emerald-800 px-5 text-sm font-bold text-white hover:bg-emerald-900"
+                    className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#0d5c57] px-5 text-sm font-bold text-white hover:bg-[#094743]"
                   >
                     <UserPlus className="h-4 w-4" aria-hidden="true" />
                     <span>انتخاب مسجد و ثبت‌نام</span>
@@ -428,10 +483,7 @@ export default function MemberAccountPage() {
               ) : (
                 <div className="space-y-4">
                   {registrations.map((r) => (
-                    <article
-                      key={r.id}
-                      className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs"
-                    >
+                    <article key={r.id} className="gold-border-frame rounded-3xl bg-white p-5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
                           <h3 className="text-base font-bold text-slate-900">
@@ -442,10 +494,13 @@ export default function MemberAccountPage() {
                             {r.cycleTitle} • ثبت در تاریخ {formatJalaliDateTime(r.createdAt)}
                           </p>
                         </div>
-                        <StatusBadge status={r.status} />
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <StatusBadge status={r.status} />
+                          <StatusBadge status={r.paymentStatus} />
+                        </div>
                       </div>
 
-                      <dl className="mt-4 grid gap-3 rounded-xl bg-slate-50 p-4 text-xs sm:grid-cols-3">
+                      <dl className="mt-4 grid gap-3 rounded-xl bg-[#faf7f0] p-4 text-xs sm:grid-cols-4">
                         <div>
                           <dt className="text-slate-500">مسجد انتخابی</dt>
                           <dd className="mt-0.5 font-semibold text-slate-900">{r.mosqueName}</dd>
@@ -460,6 +515,12 @@ export default function MemberAccountPage() {
                           <dt className="text-slate-500">هزینه</dt>
                           <dd className="mt-0.5 font-semibold">{formatToman(r.feeSnapshotToman)}</dd>
                         </div>
+                        <div>
+                          <dt className="text-slate-500">روش پرداخت</dt>
+                          <dd className="mt-0.5 font-medium">
+                            {PAYMENT_METHOD_LABELS[r.paymentMethod] || r.paymentMethod}
+                          </dd>
+                        </div>
                       </dl>
 
                       {r.statusReason ? (
@@ -468,16 +529,40 @@ export default function MemberAccountPage() {
                         </p>
                       ) : null}
 
+                      {r.paymentStatus === 'RECEIPT_REJECTED' ? (
+                        <div className="mt-3 space-y-3 rounded-xl border border-red-300 bg-red-50 p-3.5 text-xs text-red-950">
+                          <p className="font-bold">
+                            رسید واریزی قبلی تأیید نشد
+                            {r.paymentRejectReason ? `: ${r.paymentRejectReason}` : '.'}
+                          </p>
+                          <label className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-lg bg-red-700 px-3.5 font-bold text-white hover:bg-red-800">
+                            {resubmitBusyId === r.id ? (
+                              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                            ) : (
+                              <Upload className="h-4 w-4" aria-hidden="true" />
+                            )}
+                            <span>ارسال مجدد تصویر رسید واریزی</span>
+                            <input
+                              type="file"
+                              accept="image/jpeg,image/png,image/webp"
+                              disabled={resubmitBusyId === r.id}
+                              onChange={(e) =>
+                                handleResubmitReceipt(r.id, e.target.files?.[0] || null)
+                              }
+                              className="sr-only"
+                            />
+                          </label>
+                        </div>
+                      ) : null}
+
                       {r.status === 'APPROVED' && r.cardVerifyToken ? (
                         <div className="mt-4">
                           <Link
                             href={`/card/${r.cardVerifyToken}`}
-                            className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-emerald-800 px-4 text-sm font-bold text-white hover:bg-emerald-900"
+                            className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#0d5c57] px-4 text-sm font-bold text-white hover:bg-[#094743]"
                           >
                             <CreditCard className="h-4 w-4" aria-hidden="true" />
-                            <span>
-                              مشاهده کارت دیجیتال ({toPersianDigits(r.cardNumber)})
-                            </span>
+                            <span>مشاهده کارت دیجیتال ({toPersianDigits(r.cardNumber)})</span>
                           </Link>
                         </div>
                       ) : null}
@@ -491,15 +576,12 @@ export default function MemberAccountPage() {
             {servantRequests.length > 0 ? (
               <section className="space-y-4">
                 <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900">
-                  <HandHeart className="h-5 w-5 text-blue-900" aria-hidden="true" />
+                  <HandHeart className="h-5 w-5 text-[#15315b]" aria-hidden="true" />
                   <span>درخواست‌های خادمی ({toPersianDigits(servantRequests.length)})</span>
                 </h2>
                 <div className="space-y-3">
                   {servantRequests.map((s) => (
-                    <article
-                      key={s.id}
-                      className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs"
-                    >
+                    <article key={s.id} className="gold-border-frame rounded-3xl bg-white p-5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
                           <h3 className="text-base font-bold text-slate-900">
@@ -520,7 +602,7 @@ export default function MemberAccountPage() {
                         <div className="mt-3">
                           <Link
                             href={`/card/${s.cardVerifyToken}`}
-                            className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-blue-900 px-4 text-xs font-bold text-white hover:bg-blue-950"
+                            className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-[#15315b] px-4 text-xs font-bold text-white hover:bg-[#0e2342]"
                           >
                             <CreditCard className="h-4 w-4" aria-hidden="true" />
                             <span>مشاهده کارت خادمی ({toPersianDigits(s.cardNumber)})</span>

@@ -1,7 +1,7 @@
 import { AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { PublicHeader, StatusBadge } from '@/components/PublicHeader';
-import { PROGRAM_TYPE_LABELS } from '@/lib/labels';
-import { toPersianDigits } from '@/lib/jalali';
+import { PAYMENT_STATUS_LABELS, PROGRAM_TYPE_LABELS } from '@/lib/labels';
+import { formatToman, toPersianDigits } from '@/lib/jalali';
 import { getPublicCardByToken } from '@/modules/cards/service';
 import { getSystemSettings } from '@/modules/settings/service';
 
@@ -79,6 +79,17 @@ export default async function VerifyCardPage(props: {
                 <div className="flex justify-between gap-4">
                   <dt className="text-slate-500">برنامه</dt>
                   <dd>{PROGRAM_TYPE_LABELS[card.programType] || card.programType}</dd>
+                </div>
+              ) : null}
+              {card.cardType === 'MOTAKAF' && card.paymentStatus ? (
+                <div className="flex justify-between gap-4">
+                  <dt className="text-slate-500">وضعیت پرداخت</dt>
+                  <dd className="font-bold">
+                    {PAYMENT_STATUS_LABELS[card.paymentStatus] || card.paymentStatus}
+                    {card.feeSnapshotToman && card.feeSnapshotToman > 0
+                      ? ` (${formatToman(card.feeSnapshotToman)})`
+                      : ''}
+                  </dd>
                 </div>
               ) : null}
             </dl>

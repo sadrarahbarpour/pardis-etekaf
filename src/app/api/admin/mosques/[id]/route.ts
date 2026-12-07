@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { AppError, jsonError, jsonOk } from '@/lib/http';
 import { requireAuth, requireSuperAdmin } from '@/modules/auth/guards';
 import { logAudit } from '@/modules/auth/audit';
-import { updateMosque } from '@/modules/mosques/service';
+import { deleteMosque, updateMosque } from '@/modules/mosques/service';
 
 const updateMosqueSchema = z.object({
   name: z.string().min(2).optional(),
@@ -35,6 +35,29 @@ export async function PATCH(
       afterData: { name: mosque.name, isActive: mosque.isActive },
     });
     return jsonOk({ mosque });
+  } catch (err) {
+    return jsonError(err);
+  }
+}
+
+export async function DELETE(
+  _req: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  try {
+    const session = await requireAuth();
+    requireSuperAdmin(session);
+    const { id } = await context.params;
+    const deleted = await deleteMosque(id);
+    await logAudit({
+      session,
+      mosqueId: id,
+      action: 'MOSQUE_DELETED',
+      entityType: 'mosque',
+      entityId: id,
+      beforeData: { name: deleted.name },
+    });
+    return jsonOk({ deletedId: id });
   } catch (err) {
     return jsonError(err);
   }

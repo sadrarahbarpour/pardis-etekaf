@@ -1,8 +1,13 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { CalendarPlus, CheckCircle2, Copy, Loader2 } from 'lucide-react';
-import { formatJalaliDate, formatJalaliDateTime, toPersianDigits } from '@/lib/jalali';
+import { CalendarPlus, CheckCircle2, Copy, Edit3, Loader2, Trash2 } from 'lucide-react';
+import {
+  formatJalaliDate,
+  formatJalaliDateTime,
+  getJalaliPartsFromDate,
+  toPersianDigits,
+} from '@/lib/jalali';
 
 interface Cycle {
   id: string;
@@ -34,6 +39,18 @@ export default function AdminCyclesPage() {
   const [isActive, setIsActive] = useState(false);
 
   const [copySourceId, setCopySourceId] = useState('');
+
+  // ویرایش دوره
+  const [editingCycle, setEditingCycle] = useState<Cycle | null>(null);
+  const [eTitle, setETitle] = useState('');
+  const [eYear, setEYear] = useState('');
+  const [eStart, setEStart] = useState('');
+  const [eEnd, setEEnd] = useState('');
+  const [eRegStart, setERegStart] = useState('');
+  const [eRegStartTime, setERegStartTime] = useState('');
+  const [eRegEnd, setERegEnd] = useState('');
+  const [eRegEndTime, setERegEndTime] = useState('');
+  const [eActive, setEActive] = useState(false);
 
   async function load() {
     setLoading(true);
@@ -116,6 +133,68 @@ export default function AdminCyclesPage() {
       return;
     }
     setMsg(`تعداد ${toPersianDigits(json.data.copiedCount)} برنامه مسجد از دوره انتخابی کپی شد.`);
+  }
+
+  function openEditCycle(c: Cycle) {
+    const startP = getJalaliPartsFromDate(c.startDate);
+    const endP = getJalaliPartsFromDate(c.endDate);
+    const regStartP = getJalaliPartsFromDate(c.registrationStartsAt);
+    const regEndP = getJalaliPartsFromDate(c.registrationEndsAt);
+
+    setEditingCycle(c);
+    setETitle(c.title);
+    setEYear(String(c.jalaliYear));
+    setEStart(startP.dateStr);
+    setEEnd(endP.dateStr);
+    setERegStart(regStartP.dateStr);
+    setERegStartTime(regStartP.timeStr);
+    setERegEnd(regEndP.dateStr);
+    setERegEndTime(regEndP.timeStr);
+    setEActive(c.isActive);
+  }
+
+  async function handleSaveEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingCycle) return;
+    setMsg('');
+    setErr('');
+    const res = await fetch(`/api/admin/cycles/${editingCycle.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: eTitle,
+        jalaliYear: Number(eYear),
+        startDateJalali: eStart,
+        endDateJalali: eEnd,
+        registrationStartsAtJalali: eRegStart,
+        registrationStartsTime: eRegStartTime,
+        registrationEndsAtJalali: eRegEnd,
+        registrationEndsTime: eRegEndTime,
+        isActive: eActive,
+      }),
+    });
+    const json = await res.json();
+    if (!json.ok) {
+      setErr(json.error || 'خطا در ویرایش دوره.');
+      return;
+    }
+    setEditingCycle(null);
+    setMsg('مشخصات دوره ویرایش شد.');
+    await load();
+  }
+
+  async function handleDeleteCycle(c: Cycle) {
+    if (!window.confirm(`آیا از حذف دوره «${c.title}» اطمینان دارید؟`)) return;
+    setMsg('');
+    setErr('');
+    const res = await fetch(`/api/admin/cycles/${c.id}`, { method: 'DELETE' });
+    const json = await res.json();
+    if (!json.ok) {
+      setErr(json.error || 'حذف دوره انجام نشد.');
+      return;
+    }
+    setMsg(`دوره «${c.title}» حذف شد.`);
+    await load();
   }
 
   return (
@@ -330,6 +409,14 @@ export default function AdminCyclesPage() {
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
+                    onClick={() => openEditCycle(c)}
+                    className="inline-flex min-h-10 items-center gap-1 rounded-xl border border-slate-300 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>ویرایش</span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => toggleActive(c)}
                     className="min-h-10 rounded-xl border border-slate-300 px-3.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                   >
@@ -345,12 +432,137 @@ export default function AdminCyclesPage() {
                       <span>کپی تنظیمات مساجد به این دوره</span>
                     </button>
                   ) : null}
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteCycle(c)}
+                    className="inline-flex min-h-10 items-center gap-1 rounded-xl border border-red-200 bg-red-50 px-3 text-xs font-semibold text-red-800 hover:bg-red-100"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>حذف</span>
+                  </button>
                 </div>
               </div>
             ))}
           </div>
         )}
       </section>
+
+      {editingCycle ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+        >
+          <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl">
+            <h2 className="text-lg font-bold text-slate-900">ویرایش دوره اعتکاف</h2>
+            <form onSubmit={handleSaveEdit} className="mt-4 grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-medium">عنوان دوره</label>
+                <input
+                  required
+                  value={eTitle}
+                  onChange={(e) => setETitle(e.target.value)}
+                  className="min-h-10 w-full rounded-xl border border-slate-300 px-3 text-sm"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium">سال شمسی</label>
+                <input
+                  type="number"
+                  required
+                  value={eYear}
+                  onChange={(e) => setEYear(e.target.value)}
+                  className="min-h-10 w-full rounded-xl border border-slate-300 px-3 text-sm"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium">شروع اعتکاف</label>
+                <input
+                  required
+                  dir="ltr"
+                  value={eStart}
+                  onChange={(e) => setEStart(e.target.value)}
+                  className="min-h-10 w-full rounded-xl border border-slate-300 px-3 text-left text-sm"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium">پایان اعتکاف</label>
+                <input
+                  required
+                  dir="ltr"
+                  value={eEnd}
+                  onChange={(e) => setEEnd(e.target.value)}
+                  className="min-h-10 w-full rounded-xl border border-slate-300 px-3 text-left text-sm"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium">تاریخ شروع ثبت‌نام</label>
+                <input
+                  required
+                  dir="ltr"
+                  value={eRegStart}
+                  onChange={(e) => setERegStart(e.target.value)}
+                  className="min-h-10 w-full rounded-xl border border-slate-300 px-3 text-left text-sm"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium">ساعت شروع ثبت‌نام</label>
+                <input
+                  required
+                  dir="ltr"
+                  value={eRegStartTime}
+                  onChange={(e) => setERegStartTime(e.target.value)}
+                  className="min-h-10 w-full rounded-xl border border-slate-300 px-3 text-left text-sm"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium">تاریخ پایان ثبت‌نام</label>
+                <input
+                  required
+                  dir="ltr"
+                  value={eRegEnd}
+                  onChange={(e) => setERegEnd(e.target.value)}
+                  className="min-h-10 w-full rounded-xl border border-slate-300 px-3 text-left text-sm"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium">ساعت پایان ثبت‌نام</label>
+                <input
+                  required
+                  dir="ltr"
+                  value={eRegEndTime}
+                  onChange={(e) => setERegEndTime(e.target.value)}
+                  className="min-h-10 w-full rounded-xl border border-slate-300 px-3 text-left text-sm"
+                />
+              </div>
+              <label className="flex items-center gap-2 text-sm sm:col-span-2">
+                <input
+                  type="checkbox"
+                  checked={eActive}
+                  onChange={(e) => setEActive(e.target.checked)}
+                  className="h-4 w-4 accent-emerald-800"
+                />
+                <span>دوره فعال ثبت‌نام باشد</span>
+              </label>
+              <div className="flex justify-end gap-2 pt-2 sm:col-span-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingCycle(null)}
+                  className="min-h-10 rounded-xl border border-slate-300 px-4 text-xs font-semibold text-slate-700"
+                >
+                  انصراف
+                </button>
+                <button
+                  type="submit"
+                  className="min-h-10 rounded-xl bg-emerald-800 px-5 text-xs font-bold text-white hover:bg-emerald-900"
+                >
+                  ذخیره تغییرات
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

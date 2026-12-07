@@ -1,4 +1,4 @@
-import { desc, eq, ne } from 'drizzle-orm';
+import { and, desc, eq, isNull, ne } from 'drizzle-orm';
 import { getDb, schema } from '@/db';
 import { AppError } from '@/lib/http';
 import { parseJalaliDateTimeToUtc } from '@/lib/jalali';
@@ -198,4 +198,50 @@ export async function copyCycleMosquesFromCycle(targetCycleId: string, sourceCyc
 
   await db.insert(schema.cycleMosques).values(toInsert);
   return { copiedCount: toInsert.length };
+}
+
+export async function deleteCycle(id: string) {
+  const db = getDb();
+  const existing = await getCycleById(id);
+  if (!existing) {
+    throw new AppError('دوره مورد نظر یافت نشد.', 404, 'NOT_FOUND');
+  }
+
+  const [regRef] = await db
+    .select({ id: schema.registrations.id })
+    .from(schema.registrations)
+    .where(and(eq(schema.registrations.cycleId, id), isNull(schema.registrations.deletedAt)))
+    .limit(1);
+
+  if (regRef) {
+    throw new AppError(
+      'این دوره دارای پرونده ثبت‌نام معتکف است و قابل حذف نیست. می‌توانید آن را غیرفعال یا بایگانی کنید.',
+      409,
+      'CYCLE_HAS_REGISTRATIONS'
+    );
+  }
+
+  const [srvRef] = await db
+    .select({ id: schema.servants.id })
+    .from(schema.servants)
+    .where(and(eq(schema.servants.cycleId, id), isNull(schema.servants.deletedAt)))
+    .limit(1);
+
+  if (srvRef) {
+    throw new AppError(
+      'این دوره دارای درخواست خادم ثبت‌شده است و قابل حذف نیست.',
+      409,
+      'CYCLE_HAS_SERVANTS'
+    );
+  }
+
+  await db.transaction(async (tx) => {
+    await tx.delete(schema.registrations).where(eq(schema.registrations.cycleId, id));
+    await tx.delete(schema.servants).where(eq(schema.servants.cycleId, id));
+    await tx.delete(schema.cardTemplates).where(eq(schema.cardTemplates.cycleId, id));
+    await tx.delete(schema.cycleMosques).where(eq(schema.cycleMosques.cycleId, id));
+    await tx.delete(schema.cycles).where(eq(schema.cycles.id, id));
+  });
+
+  return existing;
 }

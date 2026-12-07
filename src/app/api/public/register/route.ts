@@ -11,6 +11,9 @@ const selfRegisterSchema = z.object({
   familyRole: z.enum(['PARENT', 'CHILD']).optional().nullable(),
   parentNationalCode: z.string().optional().nullable(),
   familyGroupId: z.string().uuid().optional().nullable(),
+  paymentMethod: z.enum(['CARD_TO_CARD', 'AT_MOSQUE']).optional(),
+  paymentReceiptData: z.string().optional().nullable(),
+  paymentReference: z.string().max(60).optional().nullable(),
 });
 
 const companionRegisterSchema = z.object({
@@ -27,6 +30,9 @@ const companionRegisterSchema = z.object({
   familyRole: z.enum(['PARENT', 'CHILD']).optional().nullable(),
   parentNationalCode: z.string().optional().nullable(),
   familyGroupId: z.string().uuid().optional().nullable(),
+  paymentMethod: z.enum(['CARD_TO_CARD', 'AT_MOSQUE']).optional(),
+  paymentReceiptData: z.string().optional().nullable(),
+  paymentReference: z.string().max(60).optional().nullable(),
 });
 
 export async function POST(req: Request) {
@@ -63,6 +69,15 @@ export async function POST(req: Request) {
           : null,
         familyGroupId: formData.get('familyGroupId')
           ? String(formData.get('familyGroupId'))
+          : null,
+        paymentMethod: formData.get('paymentMethod')
+          ? String(formData.get('paymentMethod'))
+          : 'AT_MOSQUE',
+        paymentReceiptData: formData.get('paymentReceiptData')
+          ? String(formData.get('paymentReceiptData'))
+          : null,
+        paymentReference: formData.get('paymentReference')
+          ? String(formData.get('paymentReference'))
           : null,
       };
     } else {
@@ -106,6 +121,9 @@ export async function POST(req: Request) {
         familyRole: parsed.data.familyRole,
         parentNationalCode: parsed.data.parentNationalCode,
         familyGroupId: parsed.data.familyGroupId,
+        paymentMethod: parsed.data.paymentMethod,
+        paymentReceiptData: parsed.data.paymentReceiptData,
+        paymentReference: parsed.data.paymentReference,
         memberId: member.memberId,
         photoPath,
       });
@@ -133,6 +151,9 @@ export async function POST(req: Request) {
       familyRole: parsedCompanion.data.familyRole,
       parentNationalCode: parsedCompanion.data.parentNationalCode,
       familyGroupId: parsedCompanion.data.familyGroupId,
+      paymentMethod: parsedCompanion.data.paymentMethod,
+      paymentReceiptData: parsedCompanion.data.paymentReceiptData,
+      paymentReference: parsedCompanion.data.paymentReference,
       memberId: member.memberId,
       photoPath,
     });

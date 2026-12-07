@@ -11,6 +11,10 @@ const settingsSchema = z.object({
   enableApplicantPhoto: z.boolean().optional(),
   certificateRequireAttendance: z.boolean().optional(),
   certificateOfficialText: z.string().min(10).optional(),
+  paymentCardNumber: z.string().max(40).optional(),
+  paymentCardOwner: z.string().max(100).optional(),
+  paymentBankName: z.string().max(80).optional(),
+  paymentInstructions: z.string().max(500).optional(),
 });
 
 export async function GET() {

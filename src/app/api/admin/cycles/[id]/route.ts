@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { AppError, jsonError, jsonOk } from '@/lib/http';
 import { requireAuth, requireSuperAdmin } from '@/modules/auth/guards';
 import { logAudit } from '@/modules/auth/audit';
-import { getCycleById, updateCycle } from '@/modules/cycles/service';
+import { deleteCycle, getCycleById, updateCycle } from '@/modules/cycles/service';
 
 const updateCycleSchema = z.object({
   title: z.string().min(2).optional(),
@@ -45,6 +45,28 @@ export async function PATCH(
     });
 
     return jsonOk({ cycle });
+  } catch (err) {
+    return jsonError(err);
+  }
+}
+
+export async function DELETE(
+  _req: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  try {
+    const session = await requireAuth();
+    requireSuperAdmin(session);
+    const { id } = await context.params;
+    const deleted = await deleteCycle(id);
+    await logAudit({
+      session,
+      action: 'CYCLE_DELETED',
+      entityType: 'cycle',
+      entityId: id,
+      beforeData: { title: deleted.title, jalaliYear: deleted.jalaliYear },
+    });
+    return jsonOk({ deletedId: id });
   } catch (err) {
     return jsonError(err);
   }

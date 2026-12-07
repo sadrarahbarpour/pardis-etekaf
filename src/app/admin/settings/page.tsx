@@ -12,6 +12,10 @@ export default function AdminSettingsPage() {
   const [enableApplicantPhoto, setEnableApplicantPhoto] = useState(false);
   const [certificateRequireAttendance, setCertificateRequireAttendance] = useState(false);
   const [certificateOfficialText, setCertificateOfficialText] = useState('');
+  const [paymentCardNumber, setPaymentCardNumber] = useState('');
+  const [paymentCardOwner, setPaymentCardOwner] = useState('');
+  const [paymentBankName, setPaymentBankName] = useState('');
+  const [paymentInstructions, setPaymentInstructions] = useState('');
 
   const [phases, setPhases] = useState<Array<{ id: string; name: string; isActive: boolean }>>([]);
   const [newPhase, setNewPhase] = useState('');
@@ -30,6 +34,10 @@ export default function AdminSettingsPage() {
       setEnableApplicantPhoto(sJson.data.settings.enableApplicantPhoto);
       setCertificateRequireAttendance(Boolean(sJson.data.settings.certificateRequireAttendance));
       setCertificateOfficialText(sJson.data.settings.certificateOfficialText || '');
+      setPaymentCardNumber(sJson.data.settings.paymentCardNumber || '');
+      setPaymentCardOwner(sJson.data.settings.paymentCardOwner || '');
+      setPaymentBankName(sJson.data.settings.paymentBankName || '');
+      setPaymentInstructions(sJson.data.settings.paymentInstructions || '');
     }
     if (pJson.ok) setPhases(pJson.data.phases);
   }
@@ -51,6 +59,10 @@ export default function AdminSettingsPage() {
         enableApplicantPhoto,
         certificateRequireAttendance,
         certificateOfficialText,
+        paymentCardNumber,
+        paymentCardOwner,
+        paymentBankName,
+        paymentInstructions,
       }),
     });
     if (res.ok) setMsg('تنظیمات عمومی سامانه ذخیره شد.');
@@ -158,6 +170,53 @@ export default function AdminSettingsPage() {
               onChange={(e) => setCertificateOfficialText(e.target.value)}
               className="w-full rounded-xl border border-slate-300 p-3 text-xs leading-6"
             />
+          </div>
+
+          <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50/50 p-4">
+            <h3 className="text-sm font-bold text-slate-900">تنظیمات پرداخت و شماره کارت</h3>
+            <div>
+              <label className="mb-1 block text-xs font-medium">
+                شماره کارت ۱۶ رقمی (جهت پرداخت کارت‌به‌کارت)
+              </label>
+              <input
+                dir="ltr"
+                placeholder="6037-9975-0000-0000"
+                value={paymentCardNumber}
+                onChange={(e) => setPaymentCardNumber(e.target.value)}
+                className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-left font-mono text-sm"
+              />
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-medium">نام صاحب کارت</label>
+                <input
+                  placeholder="ستاد اعتکاف شهرستان پردیس"
+                  value={paymentCardOwner}
+                  onChange={(e) => setPaymentCardOwner(e.target.value)}
+                  className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium">نام بانک</label>
+                <input
+                  placeholder="بانک ملی"
+                  value={paymentBankName}
+                  onChange={(e) => setPaymentBankName(e.target.value)}
+                  className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium">
+                توضیحات راهنمای پرداخت برای معتکفین
+              </label>
+              <textarea
+                rows={2}
+                value={paymentInstructions}
+                onChange={(e) => setPaymentInstructions(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 bg-white p-3 text-xs leading-6"
+              />
+            </div>
           </div>
           <button
             type="submit"
